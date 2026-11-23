@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.local
+.env
+__pycache__/
+.venv/
+statistics-server/data/

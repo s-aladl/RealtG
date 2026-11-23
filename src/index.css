@@ -1,0 +1,145 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Components use the semantic Tailwind colors mapped below. */
+:root {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f3f4f7;
+  --surface-3: #e9ebf0;
+  --border: #e2e5eb;
+  --border-strong: #cdd2db;
+  --ink: #10141c;
+  --ink-2: #4a5263;
+  --ink-3: #6f788a;
+  --accent: #2456c9;
+  --accent-ink: #1d47a8;
+  --accent-soft: #e8eefc;
+  --positive: #0b7a3b;
+  --positive-soft: #e2f4e8;
+  --negative: #b3261e;
+  --info: #5b6478;
+  --info-soft: #eceef3;
+  --warn-soft: #fdf3d7;
+  --warn-ink: #7a5600;
+  /* Chart series: asking = blue, sold = orange (validated categorical pair). */
+  --series-asking: #2a78d6;
+  --series-sold: #eb6834;
+  --series-neutral: #6f788a;
+  --series-estimate: #6250d6;
+  --chart-grid: #e6e8ee;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #0d1017;
+  --surface: #151922;
+  --surface-2: #1b202b;
+  --surface-3: #252b38;
+  --border: #272d3a;
+  --border-strong: #3a4252;
+  --ink: #eef0f4;
+  --ink-2: #b4bbc9;
+  --ink-3: #8891a3;
+  --accent: #6d9bf5;
+  --accent-ink: #9dbcf9;
+  --accent-soft: #1b2a4a;
+  --positive: #4cc38a;
+  --positive-soft: #12301f;
+  --negative: #f2857d;
+  --info: #a3acbd;
+  --info-soft: #232936;
+  --warn-soft: #3a2f10;
+  --warn-ink: #f0cf7a;
+  --series-asking: #3987e5;
+  --series-sold: #d95926;
+  --series-neutral: #8891a3;
+  --series-estimate: #9085e9;
+  --chart-grid: #262c38;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-negative: var(--negative);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-ink: var(--warn-ink);
+  --color-asking: var(--series-asking);
+  --color-sold: var(--series-sold);
+  --color-estimate: var(--series-estimate);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-line bg-surface;
+  }
+  .btn {
+    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[13px] font-medium whitespace-nowrap text-ink transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-transparent bg-accent text-white hover:bg-accent-ink dark:text-[#0d1017];
+  }
+  .icon-btn {
+    @apply inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .field {
+    @apply h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-ink-3 focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none;
+  }
+  .label {
+    @apply mb-1 block text-[11px] font-semibold tracking-wide text-ink-3 uppercase;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-md bg-surface-3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
