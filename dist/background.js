@@ -1,0 +1,1 @@
+var e=globalThis.chrome;async function t(){let t=e.runtime.getURL(`index.html`),[n]=(await e.runtime.getContexts({contextTypes:[`TAB`]})).filter(e=>e.tabId>=0&&e.documentUrl?.startsWith(t));n?(await e.tabs.update(n.tabId,{active:!0}),await e.windows.update(n.windowId,{focused:!0})):await e.tabs.create({url:t})}e.action.onClicked.addListener(()=>{t()});
