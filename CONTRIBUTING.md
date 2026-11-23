@@ -1,6 +1,6 @@
-# AGENTS.md
+# Contributing
 
-Guidance for anyone (human or AI) changing this codebase. See `README.md` for the product overview and setup.
+Guidance for changing this codebase. See `README.md` for the product overview and setup.
 
 ## Commands
 
