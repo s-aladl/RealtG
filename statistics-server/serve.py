@@ -1,10 +1,10 @@
 """PropertyScout statistics server: serves the published Statistics Canada and U.S. Census Bureau
-ACS files read-only over HTTP. It is the only way the app reaches area statistics.
+ACS files over read-only HTTP.
 
-    python statistics-server/serve.py                      # http://127.0.0.1:8788 (what npm run dev starts)
+    python statistics-server/serve.py                      # http://127.0.0.1:8788; also npm run stats
     python statistics-server/serve.py --host 0.0.0.0 --port 8788
 
-Routes (GET and HEAD only; nothing is ever written):
+Data routes support GET and HEAD; OPTIONS provides CORS preflight responses:
 
     /health                 {"service": "propertyscout-statistics", "datasets": {"statcan": "<version>" | null, "acs": …}}
     /statcan/<path>.json    data/statcan/public/<path>.json  (statcan/importer.py)

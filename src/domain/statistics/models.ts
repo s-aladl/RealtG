@@ -1,7 +1,6 @@
 /**
- * Area statistics as published by the import scripts (statistics-server/statcan/importer.py, statistics-server/acs/importer.py):
- * the same area and series shape for both countries, so one dashboard reads them. These describe
- * areas, never individual properties, and are kept apart from listings and their statistics.
+ * Shared area and series types for the published Statistics Canada and ACS files.
+ * The Market dashboard uses this shape for both countries.
  */
 
 /** What the market dashboard needs from any published statistics (Statistics Canada, U.S. Census Bureau ACS). */

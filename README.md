@@ -4,8 +4,10 @@ A Chrome extension for researching homes for sale in Canada and the US. Search a
 
 ## Install
 
+Use Node.js 24 and Chrome 116 or later.
+
 ```bash
-npm install
+npm ci
 npm run build
 ```
 
@@ -21,7 +23,9 @@ Then in Chrome:
 2. Choose the search size, then press **Search**.
 3. A Zillow or Redfin tab opens. Leave it open while it reads the results. If the site asks you to prove you're human, do that in the tab, then click **continue**.
 
-You can pause, stop and resume a search. Results, saved searches and settings stay in your browser. There's no account and nothing is uploaded.
+You can pause, stop and resume a search. Results, saved searches and settings stay in your browser. No account is required. Address lookups use OpenStreetMap Nominatim; maps and area statistics load from external services.
+
+Listings show asking prices. Completed sales and valuation estimates are not available. Collection depends on the source sites' page layouts and may pause for verification.
 
 ## Area statistics
 
@@ -31,9 +35,15 @@ This product uses the Census Bureau Data API but is not endorsed or certified by
 
 ## Development
 
+The dashboard uses React, TypeScript and Tailwind CSS. MapLibre renders the listings map. Page parsing lives in `src/collectors/`, application logic in `src/domain/` and `src/services/`, and browser storage in `src/storage/`.
+
 ```bash
 npm run dev        # rebuild on every change, then reload the extension
+npm run dev:web    # dashboard preview on :5173; collection requires the extension
 npm run typecheck
 npm run lint
 npm test
+npm run test:statistics
 ```
+
+The statistics tests require Python 3.10 or later and use the standard library only. The extension uses the hosted statistics service by default; local imports and server setup are optional.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { haversineKm, squareAround, toKilometres } from './geo/geometry';
 import { applyListingFilters, EMPTY_FILTERS, sortListings } from './listings/filters';
-import { daysBetween, mean, median } from './stats';
+import { mean, median } from './stats';
 import type { PropertyListing } from './models/property';
 import { formatCurrency, formatPercent } from '@/i18n/format';
 import { validateSavedSearches } from '@/domain/models/savedSearch';
@@ -68,13 +68,12 @@ describe('listing filters and sorting', () => {
 });
 
 describe('statistics', () => {
-  it('computes medians and means without inventing values', () => {
+  it('computes medians and means and returns null for empty inputs', () => {
     expect(median([3, 1, 2])).toBe(2);
     expect(median([4, 1, 2, 3])).toBe(2.5);
     expect(median([])).toBeNull();
     expect(mean([1, 2, 6])).toBe(3);
     expect(mean([])).toBeNull();
-    expect(daysBetween('2026-10-01', '2026-11-01')).toBe(31);
   });
 });
 

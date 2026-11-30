@@ -1,7 +1,5 @@
 /**
- * React Query hooks over the published U.S. Census Bureau ACS files. Components never call the
- * client directly. Area statistics are aggregate data and never touch listing storage.
- *
+ * React Query hooks for published ACS areas and series.
  * The ZIP code's area file and the state's place list load first; their parent areas (county,
  * metro area, state, nation) follow.
  */

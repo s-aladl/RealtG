@@ -210,6 +210,7 @@ class Api(unittest.TestCase):
 class Storage(unittest.TestCase):
     def setUp(self):
         self.db = acs.connect(Path(':memory:'))
+        self.addCleanup(self.db.close)
 
     def run_update(self, texas=TEXAS, force=False):
         client, opener = api(small_routes(texas))
@@ -266,6 +267,7 @@ class Hierarchy(unittest.TestCase):
 class Export(unittest.TestCase):
     def test_publishes_areas_with_every_containing_area_and_a_place_index(self):
         db = acs.connect(Path(':memory:'))
+        self.addCleanup(db.close)
         acs.store_hierarchy(db, acs.zcta_counties(ZCTA_COUNTY), acs.county_cbsas(acs.xlsx_rows(xlsx(DELINEATION))))
         rows = {
             'zcta': [('us-zcta-78701', '78701', '78701', None, 'B25077', 'median_home_value', {}, 2000000.0, '+', None, 'Dollars')],

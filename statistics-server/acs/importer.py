@@ -3,7 +3,7 @@
 Downloads the tables in acs/datasets.py from the Census Data API for the nation, states,
 metro/micro areas, counties, places (cities and towns) and ZIP code tabulation areas, keeps
 them in SQLite (statistics-server/data/acs/acs.sqlite) and publishes static JSON for the app (statistics-server/data/acs/public).
-Standard library only. See ACS.md.
+Standard library only. See statistics-server/ACS.md.
 
     python statistics-server/acs/importer.py update            # import new or changed periods, then publish
     python statistics-server/acs/importer.py update --years 2024 --levels state
@@ -12,7 +12,7 @@ Standard library only. See ACS.md.
     python statistics-server/acs/importer.py lookup 78701 --city Austin --state TX
 
 The API key comes from the CENSUS_API_KEY environment variable (or statistics-server/.env).
-It is sent only to api.census.gov, never written to the database, the published files or logs.
+Data requests send the key to api.census.gov; error messages redact it.
 """
 from __future__ import annotations
 

@@ -1,9 +1,5 @@
 /**
- * Geographic models.
- *
- * A selected location is always a *geographic area* (or a point with a radius),
- * never a bare string. Every location carries a stable identifier, a country
- * code, and enough geometry to resolve "what is inside this search".
+ * Geographic areas and address search points, identified by stable ids and country codes.
  */
 
 /** ISO 3166-1 alpha-2 codes of supported countries. */

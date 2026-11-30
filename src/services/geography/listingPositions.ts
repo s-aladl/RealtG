@@ -1,10 +1,8 @@
 /**
- * Map positions for listings. Most listings carry the source's own coordinates. For the few that
- * do not, the person can ask (one button, never automatically) for their addresses to be geocoded:
- * one request at a time through the shared, rate-limited `Geocoder`, at most `limit` per request,
- * and every position found is remembered in the `places` store so it is never geocoded again.
- * Addresses the geocoder cannot place, or places too far from the search, are not retried this
- * session. No position is ever invented.
+ * Resolves map positions from source coordinates or cached geocoding results.
+ * Explicit address lookups use the shared geocoder, enforce a batch limit and
+ * distance check, and cache successful matches in `places`. Misses are skipped
+ * for the rest of the session.
  */
 import { haversineKm } from '@/domain/geo/geometry';
 import { isUsablePosition } from '@/domain/map/listingMap';
@@ -129,5 +127,3 @@ export function createListingPositions(deps: ListingPositionDeps) {
     getSnapshot: () => progress,
   };
 }
-
-export type ListingPositions = ReturnType<typeof createListingPositions>;

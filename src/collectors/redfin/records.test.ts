@@ -11,7 +11,7 @@ const at = '2026-11-14T12:00:00Z';
 const home = (id: string, overrides: Partial<RedfinHome> = {}): RedfinHome => ({ home_id: id, listing_url: `https://www.redfin.com/IL/Chicago/home/${id}`, street_address: `${id} Example St`, city: 'Chicago', state: 'IL', postal_code: '60657', price: 600000, currency: 'USD', beds: 2, baths: 2, square_feet: 1200, ...overrides });
 
 describe('Redfin source mapping', () => {
-  it('keeps missing metrics null and never invents comparables, status, coordinates, or dates', () => {
+  it('keeps unreported listing fields null', () => {
     const [record] = redfinRecords([home('1', { price: null, beds: null, baths: null, square_feet: null })], at);
     expect(record.listing).toMatchObject({ askingPrice: null, bedrooms: null, bathrooms: null, interiorAreaSqft: null, coordinates: null, propertyType: null, status: null, listedDate: null, daysOnMarket: null });
     expect(record.listing.unavailableReasons?.interiorAreaSqft).toBeTruthy();
@@ -61,9 +61,9 @@ describe('Redfin source mapping', () => {
   });
 });
 
-describe('real location provider', () => {
+describe('postal location lookup', () => {
   const provider = createGeographyProvider();
-  it('resolves any US ZIP without inventing a geographic boundary', async () => {
+  it('resolves US ZIP codes with unavailable geometry', async () => {
     const found = await provider.searchLocations({ query: '02108' });
     expect(found.data[0].locationId).toBe('us-zip-02108');
     expect((await provider.getLocation({ locationId: found.data[0].locationId })).data).toMatchObject({ center: null, bbox: null, postalCode: '02108' });

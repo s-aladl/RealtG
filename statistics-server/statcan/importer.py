@@ -10,9 +10,7 @@ downloads only tables that were released since the last import (or whose definit
 statcan/datasets.py changed), and applies each table's differences to the SQLite database
 in one transaction. It then publishes static JSON files for the extension (`export`).
 
-These are aggregate statistics about areas. They live in their own database and files and
-are never joined with or stored next to individual property listings.
-See STATCAN.md.
+Configuration, storage format and table coverage: statistics-server/STATCAN.md.
 """
 from __future__ import annotations
 

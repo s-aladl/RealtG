@@ -1,34 +1,36 @@
 # U.S. Census Bureau ACS data
 
-`acs/importer.py` is the U.S. counterpart of `statcan/importer.py`. It downloads American Community Survey (ACS) 5-year estimates from the Census Data API, keeps them in SQLite (`statistics-server/data/acs/acs.sqlite`) and publishes static, versioned JSON (`statistics-server/data/acs/public`) for the market analytics tab of U.S. locations. It uses only the Python standard library.
+`acs/importer.py` downloads American Community Survey (ACS) 5-year estimates from the Census Data API. It stores observations in `data/acs/acs.sqlite` and publishes versioned JSON in `data/acs/public` for the Market tab. Paths are relative to `statistics-server/`.
 
-These are area statistics (home values, rents, vacancy, incomes, owner costs, tenure, housing stock, population), never listings. They do not enter listing storage, feed merging or feed statistics, and listings never enter this database.
+The dataset covers area home values, rents, vacancy, incomes, owner costs, tenure, housing stock and population. Listing collection and storage are separate. See [README.md](README.md) for server setup and the HTTP interface.
 
 ## API key and terms of use
 
-- The key is read from `CENSUS_API_KEY` in the environment or in `statistics-server/.env` (gitignored; see `.env.example` here). Request a free key at <https://api.census.gov/data/key_signup.html>.
-- The key is sent only to `api.census.gov`, only with data queries (catalogue and variable metadata are requested without it), and is removed from every error message. It is never stored in the database, the published files or logs, and never reaches the browser.
+- Set `CENSUS_API_KEY` in the environment or in `statistics-server/.env`; see [.env.example](.env.example). Request a key at <https://api.census.gov/data/key_signup.html>.
+- The importer sends the key to `api.census.gov` with data queries. Catalogue and variable metadata requests do not require it. Error messages redact the key; databases, published files and browser code do not contain it.
 - One request at a time, a 1-second pause between requests, and retries after 10 s and 60 s on HTTP 429/5xx or dropped connections. Responses are size-bounded.
 - The app shows the notice the [Terms of Service](https://www.census.gov/data/developers/about/terms-of-service.html) require: *"This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau."* Census Bureau logos are not used.
 
 ## Usage
 
+Run from the repository root with Python 3.10 or later:
+
 ```bash
-.venv/Scripts/python.exe statistics-server/acs/importer.py update                    # new or changed periods, then publish
-.venv/Scripts/python.exe statistics-server/acs/importer.py update --years 2024 --levels nation state   # small sample
-.venv/Scripts/python.exe statistics-server/acs/importer.py update --force            # re-download everything
-.venv/Scripts/python.exe statistics-server/acs/importer.py export --force            # publish again
-.venv/Scripts/python.exe statistics-server/acs/importer.py status
-.venv/Scripts/python.exe statistics-server/acs/importer.py lookup 78701 --city Austin --state TX
+python statistics-server/acs/importer.py update
+python statistics-server/acs/importer.py update --years 2024 --levels nation state
+python statistics-server/acs/importer.py update --force
+python statistics-server/acs/importer.py export --force
+python statistics-server/acs/importer.py status
+python statistics-server/acs/importer.py lookup 78701 --city Austin --state TX
 ```
 
-A full import (3 periods × 6 area levels) takes about 15 minutes and makes a few hundred API requests; the publish writes about 70,000 small area files.
+`update` imports new or changed periods and publishes them. `--force` downloads unchanged periods as well. `export --force` republishes the stored data without downloading it.
 
-**Refresh schedule.** The Census Bureau releases each new 5-year period in December (the 2021–2025 period in December 2026). Run `update` once a month, e.g. `0 6 2 * *`; unchanged periods cost one catalogue request each. Without `--years`, `update` finds the newest release and imports it with the two non-overlapping periods before it.
+Without `--years`, the importer discovers the newest published release and includes the two preceding non-overlapping periods. A monthly scheduled `update` checks the catalogue and skips unchanged imports.
 
 ## What is imported
 
-**Periods.** By default the newest 5-year period and the two before it that do not overlap it (2010–2014, 2015–2019, 2020–2024). The Census Bureau advises against comparing overlapping 5-year periods, so "change" in the app always compares non-overlapping ones. Dollar values are in each period's own inflation-adjusted dollars and are **not** adjusted between periods; the app says so.
+**Periods.** Three non-overlapping 5-year periods, spaced five years apart. For a newest release ending in 2024, these are 2010–2014, 2015–2019 and 2020–2024. Comparisons use non-overlapping periods. Dollar values use each period's own dollars, without adjustment between periods.
 
 **Areas.** Nation, states, metropolitan/micropolitan areas (CBSAs), counties, places (cities, towns, villages, CDPs) and ZIP Code Tabulation Areas (ZCTAs). Census tracts are not imported: matching an address to a tract needs a geocoder lookup the app does not make.
 
@@ -45,16 +47,16 @@ A full import (3 periods × 6 area levels) takes about 15 minutes and makes a fe
 | property | B25024, B25034, B25035, B25018 | homes by units in structure and by year built; median year built; median rooms |
 | population | B01003, B01002, B11001 | population, median age, households |
 
-B25031 (rent by bedrooms) is not published for 2010–2014; such tables are recorded as missing for that year, never filled in.
+B25031 (rent by bedrooms) is not published for 2010–2014 and is recorded as missing for that period.
 
-**Variables are found by label, not code.** Codes and label punctuation change between years ("Total" vs "Total:", "(in 2014 Inflation-adjusted dollars)"), so each variable is a label path that must match exactly one estimate of its table in that year (`acs/datasets.py`); otherwise the table is reported and skipped for that year. Resolved variables are cached per year in the `tables` table.
+**Variable matching.** Codes and label punctuation change between years, so `acs/datasets.py` identifies variables by label path. Each path must match exactly one estimate in that year's table. Missing or ambiguous matches are reported, and the table is skipped for that year. Resolved variables are cached by year in the `tables` table.
 
 ## Stored format
 
 `observations(grp, geo_id, metric, dimensions, ref_date, value, status, moe, unit, vintage)` with `ref_date` the period's last year and `moe` the published 90% margin of error.
 
-- **Missing values stay null with a status:** `n` too few sample observations, `x` not applicable.
-- **Open-ended medians** (the API's `2000001` with annotation "2,000,000+") are stored as the published bound (2,000,000) with status `+` (or `-` for the lowest interval). The internal code is never shown.
+- **Missing values:** `null` with status `n` for too few sample observations or `x` for not applicable.
+- **Open-ended medians** (the API's `2000001` with annotation "2,000,000+") are stored as the published bound (2,000,000) with status `+`, or `-` for the lowest interval.
 - **Margins of error** that are special values (controlled estimates, open intervals) are null.
 - Area ids are `us-nation`, `us-state-<fips>`, `us-county-<fips>`, `us-cbsa-<code>`, `us-place-<state fips + place fips>`, `us-zcta-<zip>`; `vintage` is the boundary year (ZCTAs: 2010 before the 2020–2024 period, 2020 after).
 
@@ -71,15 +73,17 @@ statistics-server/data/acs/public/
   v/<version>/places/<state fips>.json  [{ id, name }] places of the state, for matching a city name
 ```
 
-Each series is `{ metric, dimensions, unit, source (table id), boundaries, points: [[period end year, value, status, moe], …] }`. Areas without a single published value are not written. Two versions are kept. Serve the folder as plain files exactly like the Statistics Canada one (see STATCAN.md): `manifest.json` with `Cache-Control: no-cache`, everything under `v/` immutable. `serve.py` serves it at `/acs` (README.md); the app reads it from `VITE_STATISTICS_URL`.
+Each series contains `metric`, `dimensions`, `unit`, `source` (table id), `boundaries` and `points`. Points are `[period end year, value, status, moe]`. Areas without a published value are omitted. Two versions are retained.
+
+`serve.py` serves the files at `/acs`; the extension uses `VITE_STATISTICS_URL` as the service base URL. For static hosting, use `Cache-Control: no-cache` for the manifest and immutable caching for `v/`. See [README.md](README.md#hosting) and the [nginx example](STATCAN.md#serving-them).
 
 ## How the app matches a location
 
-`src/domain/acs/areas.ts` (and `lookup` here):
+The extension matches locations in `src/domain/acs/areas.ts`. The importer's `lookup` command also accepts a ZIP code or city and state.
 
 1. The location's 5-digit ZIP code → ZCTA with the same code. ZCTAs approximate ZIP delivery areas; PO Box and single-building ZIP codes have none, which the app says.
 2. The ZCTA's `parents`: county, metro/micro area, state, nation.
-3. The geocoder's city → the place of that name in the state (`places/<fips>.json`), ignoring the place type ("Kansas City city"), case, accents and St./Ft./Mt.; an incorporated place wins over a CDP of the same name, and real ties are reported instead of guessed.
+3. The geocoder's city → the place of that name in the state (`places/<fips>.json`), ignoring the place type ("Kansas City city"), case, accents and St./Ft./Mt. The extension prefers an incorporated place over a CDP of the same name and reports ambiguous matches.
 4. The state from the location's state code.
 
 ## Adding a table

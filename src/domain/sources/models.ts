@@ -38,7 +38,7 @@ export function sourceCovers(source: HousingDataSource, target: SourceCoverageTa
 
 export type SourceSearchStatus = 'idle' | 'loading' | 'success' | 'error';
 
-/** Search-result fields may be absent or locked at the provider. Never fill them with zeroes. */
+/** Fields omitted by a listing source are represented as null. */
 export interface SourcePropertyListing extends Omit<PropertyListing,
   'askingPrice' | 'bedrooms' | 'bathrooms' | 'interiorAreaSqft' | 'daysOnMarket' | 'listedDate' | 'coordinates' | 'propertyType' | 'status'> {
   askingPrice: number | null;

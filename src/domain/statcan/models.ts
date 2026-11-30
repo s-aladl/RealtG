@@ -1,7 +1,5 @@
 /**
- * Statistics Canada area statistics, as published by `statistics-server/statcan/importer.py`
- * (see statistics-server/STATCAN.md). These describe areas, never individual properties,
- * and are kept apart from listings and their statistics.
+ * Statistics Canada manifest types. Published format: statistics-server/STATCAN.md.
  */
 import type { StatisticsManifest } from '@/domain/statistics/models';
 

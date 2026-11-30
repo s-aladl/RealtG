@@ -1,6 +1,5 @@
 /**
- * React Query hooks over the published Statistics Canada files. Components never call the
- * client directly. Area statistics are aggregate data and never touch listing storage.
+ * React Query hooks for published Statistics Canada areas and series.
  */
 import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';

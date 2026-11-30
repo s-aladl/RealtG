@@ -1,7 +1,6 @@
 /**
- * The map's layers. Each entry in `MAP_LAYERS` is one toggle in the layers menu; it says whether
- * the data behind it exists, and installs its MapLibre sources and layers the first time it is
- * turned on (and again after a theme change replaces the style). Nothing is drawn from invented data.
+ * Map layer definitions and availability. Layers are installed when enabled and
+ * restored after theme changes replace the map style.
  *
  * Data comes from three places only: the unified listing feed (`listings`, `listing-points`, one
  * FeatureCollection), the searched square (`search-area`), and the base map's own OpenStreetMap

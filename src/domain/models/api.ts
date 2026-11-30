@@ -1,6 +1,5 @@
 /**
- * Contract between the UI and the geography provider (src/services/geography).
- * Listings do not come from a provider: they come from the collectors.
+ * Geography search interface, response metadata and lookup errors.
  */
 import type { CountryCode, LocationId, LocationSuggestion, SourceLocation } from './geo';
 

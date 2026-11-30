@@ -1,20 +1,20 @@
 # Statistics Canada housing statistics
 
-`statcan/importer.py` downloads Statistics Canada tables through the official [Web Data Service (WDS)](https://www.statcan.gc.ca/en/developers/wds), normalises them into one SQLite table, and publishes static JSON files that `serve.py` (or any web server) serves to the app. See [README.md](README.md) for the server and its HTTP interface.
+`statcan/importer.py` downloads Statistics Canada tables through the [Web Data Service (WDS)](https://www.statcan.gc.ca/en/developers/wds). It stores observations in `data/statcan/statcan.sqlite` and publishes versioned JSON in `data/statcan/public`. Paths are relative to `statistics-server/`. See [README.md](README.md) for server setup and the HTTP interface.
 
-These are **aggregate statistics about areas** (price indexes, median incomes, average rents, counts). They are stored in their own database and files and are never joined with, or stored next to, the individual property listings that the collectors gather. Nothing is estimated or filled in: a value Statistics Canada did not publish is stored as `null` with its status symbol.
+The dataset covers area price indexes, incomes, rents, housing counts and population. Listing collection and storage are separate. Unpublished values are stored as `null` with the agency's status symbol.
 
-Only the Python standard library is used (Python 3.10+, with SQLite 3.33+, which Python bundles).
+Requires Python 3.10 or later with SQLite 3.33 or later. Uses the standard library only.
 
 ## Running it
 
 From the project folder:
 
 ```powershell
-# A small sample first: one price table and the postal-code (FSA) populations
+# Import selected tables
 .\.venv\Scripts\python.exe statistics-server/statcan/importer.py update --tables 18100205,98100019
 
-# Every table in statcan/datasets.py (about 250 MB of downloads the first time)
+# Import all configured tables
 .\.venv\Scripts\python.exe statistics-server/statcan/importer.py update
 
 .\.venv\Scripts\python.exe statistics-server/statcan/importer.py status        # each table's release, import time and errors
@@ -28,14 +28,14 @@ Everything goes to `statistics-server/data/statcan/` (ignored by git): `statcan.
 
 ## Refreshing
 
-Run `update` on a schedule. It is cheap when nothing is new:
+`update` checks for changes before downloading:
 
 1. One request (`getAllCubesListLite`) returns every table's release time.
 2. A table is downloaded only when its release time differs from the last successful import, when its definition in `statcan/datasets.py` changed (or `PARSER_VERSION` was bumped), or when its last attempt failed. `--force` downloads everything.
 3. Each table is applied in one transaction, as a difference against what is stored: new values are inserted, revised values or statuses updated, values Statistics Canada withdrew removed. The primary key (table, area, metric, breakdown, reference date) makes duplicates impossible.
 4. When anything changed, a new version of the files is published. Otherwise nothing is written.
 
-Tables are released on their own schedules (monthly price index and housing starts, quarterly asking rents, annual rents and population estimates, five-yearly census tables). The release-time check handles all of them, so one daily run is enough. Statistics Canada publishes at 8:30 Eastern time; run after that, for example from cron on the server:
+Tables have different release schedules. A daily import checks each table's release time and skips unchanged tables. Example cron entry:
 
 ```cron
 30 10 * * *  cd /opt/propertyscout && python3 statistics-server/statcan/importer.py --out /var/www/propertyscout-data/statcan update >> /var/log/statcan-import.log 2>&1
@@ -63,7 +63,7 @@ Downloads go one table at a time with a pause between them. Timeouts, dropped co
 
 The four census count tables also supply the **geography hierarchy** (dissemination area → municipality → census division → province; municipality → CMA/CA; census tract → CMA/CA; FSA) from the parent links in their metadata.
 
-Not included yet: building permits (34-10-0292, 375 MB zipped), detailed property characteristics (46-10-0093/0094/0095, 350–590 MB) and buyers' price-to-income ratio (46-10-0099, 350 MB). They exceed the default download limit. Adding one means inspecting its dimensions first, then adding a `Dataset` (see below).
+Building permits (34-10-0292), detailed property characteristics (46-10-0093/0094/0095) and buyers' price-to-income ratio (46-10-0099) are excluded because their downloads exceed the default size limit.
 
 ## Stored format
 
@@ -78,7 +78,7 @@ Not included yet: building permits (34-10-0292, 375 MB zipped), detailed propert
 
 **Only the relevant series are kept.** CMHC rents and vacancy rates use CMHC's broadest rental universe (row and apartment structures of three units and over); narrower subsets such as apartments of six units and over are not imported. Where tables overlap for the same area and metric (the three vacancy tables, the census count tables, the two population estimate tables), `Dataset.defer_to` names the preferred table and only its series is published for that area; the database keeps both. A table removed from `statcan/datasets.py` is deleted from the database on the next `update`, so it stops being published.
 
-**Stored values are never combined across tables.** The same metric from two tables (population from the annual estimates and from the census) stays two series with their own `source`. The app's key figures may calculate from published values (owner share of households, home value ÷ household income, 12-month housing-start totals) and always list every table used.
+**Series provenance.** The same metric from different tables retains a separate series and `source`. Key figures can combine published inputs, such as owner share of households, home value divided by household income, or 12-month housing-start totals. Each figure lists its source tables.
 
 **Status symbols** (`statuses` in the manifest): `..` not available, `...` not applicable, `x` suppressed (confidentiality), `F` too unreliable to publish, `E` use with caution, `r` revised, `A`–`D` data quality grades. Values multiplied by a scale factor (thousands, millions) are stored in units.
 
@@ -92,19 +92,13 @@ public/
   v/<version>/da/<census division>.json   dissemination areas of one census division (first 4 digits of the DA code)
 ```
 
-An area file:
-
-```json
-{"id":"ca-cma-535","level":"census_metropolitan_area","code":"535","name":"Toronto","parents":[],
- "series":[{"metric":"new_housing_price_index","dimensions":{},"unit":"Index, 201612=100",
-            "source":"18-10-0205-01","boundaries":"2011","points":[["1981-01",28,null],["2026-10",104.7,null]]}]}
-```
+Area files contain `id`, `level`, `code`, `name`, `parents` and `series`. Each series contains `metric`, `dimensions`, `unit`, `source` (table number), `boundaries` (boundary year) and `points`. Statistics Canada points are `[date, value, status]`.
 
 `manifest.json` lists the version and file paths, every table (number, title, topic, frequency, release time, link), the metric labels and units, the status meanings, the licence and the attribution text. Clients read the manifest, then the files of the version it names. A new version is written in full before the manifest points to it, and the last three versions are kept (`--keep-versions`), so a client that read the old manifest can finish.
 
 ### Serving them
 
-`serve.py` serves the folder at `/statcan` (README.md). To serve it as plain files instead, point a web server at the published folder, e.g. nginx:
+`serve.py` serves the folder at `/statcan`; see [README.md](README.md#http-interface). For static hosting, point a web server at the published folder. Example nginx configuration:
 
 ```nginx
 # The app reads <VITE_STATISTICS_URL>/statcan/… and /acs/…
@@ -118,7 +112,7 @@ location /statcan/ {
 # /acs/ the same way, with alias /var/www/propertyscout-data/acs/;
 ```
 
-The data is open (Statistics Canada Open Licence), so allowing every origin is fine. If you run the import on another machine, copy the version folders first and the manifest last (`rsync -a public/v/ server:/var/www/propertyscout-data/statcan/v/ && rsync public/manifest.json server:/var/www/propertyscout-data/statcan/`).
+The published data uses the Statistics Canada Open Licence. CORS allows the extension to read it. When copying a release to another host, copy version folders first and the manifest last.
 
 ## Postal codes
 
@@ -127,7 +121,7 @@ The first three characters of a postal code are its forward sortation area (FSA)
 - **Municipality and everything above it.** Give `lookup` the city and province that the app's geocoder already returns. It matches the census subdivision by name in that province (accents and punctuation ignored), then follows the hierarchy to the census division, CMA/CA and province. An ambiguous name returns every match.
 - **Census tract and dissemination area.** Statistics Canada's postal-code-to-area file (PCCF) is licensed and not free. The free Geographic Attribute File and boundary files (with dissemination-area points and their tract, municipality and CMA) are only on `www12.statcan.gc.ca`, which shows a browser security check to scripts, so they are not downloaded automatically. Tract and dissemination-area values are imported and published. A point lookup can be added once that file is downloaded by hand.
 
-The app's market analytics tab does exactly this (`src/domain/statcan/areas.ts`). Postal codes that the geocoder cannot place have no city, so only the postal area, province and Canada are shown for them. The extension can do the same with the published files: postal code → `geo/ca-fsa-XXX.json`; city and province → match a census subdivision in `geographies.json` (whose code begins with the province code), then follow `parents`.
+The Market tab implements this matching in `src/domain/statcan/areas.ts`. It reads the FSA file, matches a city and province to a census subdivision in `geographies.json`, and follows `parents`. Without a geocoded city, it shows the postal area, province and Canada where published.
 
 ## Adding or changing a table
 
@@ -140,7 +134,7 @@ The app's market analytics tab does exactly this (`src/domain/statcan/areas.ts`)
 Run the tests with:
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s scripts -p "test_*.py"
+.\.venv\Scripts\python.exe -m unittest discover -s statistics-server -p "test_*.py"
 ```
 
 ## Licence

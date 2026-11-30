@@ -1,10 +1,6 @@
 /**
- * Storage abstraction. Everything the app persists goes through a
- * `StorageDriver`, so the same repositories run on IndexedDB in a web page,
- * in a future extension page or service worker, or in memory in tests.
- *
- * Keys are supplied by the caller (out-of-line keys); values must be
- * structured-cloneable plain data.
+ * Storage interface for the extension's IndexedDB database and in-memory driver.
+ * Callers supply out-of-line keys and structured-cloneable values.
  */
 
 /** Every object store the app uses. Adding one requires a `DB_VERSION` bump in `indexedDb.ts`. */

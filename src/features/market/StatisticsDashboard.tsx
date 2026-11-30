@@ -1,8 +1,6 @@
 /**
- * The market analytics dashboard shared by Canada (Statistics Canada) and the U.S. (Census Bureau
- * ACS): matched areas, key figures compared with a larger area, an optional chart, and every
- * series by area. Area statistics, not listing prices: nothing here feeds the listing feed or
- * its statistics. Values are shown in the location's own currency and never converted.
+ * Shared Market dashboard: matched census areas, key figures, comparisons and series.
+ * Values use the location's currency; ACS estimates include margins of error.
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { ExternalLink, Info, MapPin } from 'lucide-react';

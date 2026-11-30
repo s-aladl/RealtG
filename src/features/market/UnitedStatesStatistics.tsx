@@ -1,8 +1,5 @@
 /**
- * Market analytics for U.S. locations: U.S. Census Bureau American Community Survey 5-year
- * estimates for the ZIP code area, city, county, metro area and state containing the location,
- * with margins of error. Area statistics, not listing prices: nothing here feeds listing
- * statistics. Dollars are USD, never converted.
+ * ACS 5-year estimates for the location's ZIP area, city, county, metro area and state.
  */
 import { ErrorState, UnavailableState } from '@/components/States';
 import { acsComparisonArea, acsLevelLabel } from '@/domain/acs/areas';

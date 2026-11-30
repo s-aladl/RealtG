@@ -1,8 +1,6 @@
 /**
- * U.S. Census Bureau American Community Survey (ACS) 5-year estimates, as published by
- * `statistics-server/acs/importer.py` (see statistics-server/ACS.md). Areas use the same shape as Statistics Canada
- * areas (`CensusArea`), so the market dashboard reads both. Each point carries its 90% margin of
- * error. These describe areas, never properties, and are kept apart from listings.
+ * ACS manifest types. Areas use the shared CensusArea shape, with a published
+ * 90% margin of error on each estimate. Published format: statistics-server/ACS.md.
  */
 import type { StatisticsManifest } from '@/domain/statistics/models';
 

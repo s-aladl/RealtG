@@ -28,7 +28,7 @@ function memoryPlaces(): PlaceDirectory {
   return { get: (id) => map.get(id), put: (place) => void map.set(place.id, place) };
 }
 
-/** ZIP and postal codes resolve instantly; addresses are geocoded. No invented coordinates or housing data. */
+/** Resolves postal codes and geocoded addresses, retaining place details in the workspace. */
 export function createGeographyProvider(deps: GeographyProviderDeps = {}): GeographyProvider {
   const places = deps.places ?? memoryPlaces();
   const source = deps.geocoderName ?? 'OpenStreetMap Nominatim';
