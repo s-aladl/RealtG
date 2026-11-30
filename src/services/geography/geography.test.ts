@@ -47,17 +47,41 @@ describe('location provider', () => {
   const geocoder: Geocoder = {
     searchAddress: vi.fn(async () => [woodward]),
     postalCode: vi.fn(async (code) => ({ ...woodward, kind: 'postal_code' as const, name: code.formatted, center: { lat: 42.3753, lng: -83.08018 } })),
+    locateAddress: vi.fn(async () => null),
   };
 
   it('finds addresses on request and resolves them as point locations that default to a 2 km square', async () => {
     const provider = createGeographyProvider({ geocoder });
     const [suggestion] = await provider.findAddresses('5057 Woodward');
-    expect(suggestion).toMatchObject({ locationId: 'us-pt-42.35914_-83.06622-48202', name: '5057 Woodward Ave', type: 'address', coverage: 'available' });
+    expect(suggestion).toMatchObject({ locationId: 'us-pt-42.35914_-83.06622-48202', name: '5057 Woodward Ave', type: 'address',
+      hierarchyLabel: 'Detroit, MI, United States', coverage: 'available' });
     const { data } = await provider.getLocation({ locationId: suggestion.locationId });
     expect(data).toMatchObject({ type: 'address', name: '5057 Woodward Ave', center: { lat: 42.35914, lng: -83.06622 }, postalCode: '48202',
       geometry: { kind: 'point', defaultRadius: { value: 2, unit: 'km' } }, admin1: { code: 'MI' } });
     // Without a remembered name (e.g. a shared link), the coordinates are the name.
     expect((await createGeographyProvider().getLocation({ locationId: suggestion.locationId })).data.name).toBe('42.35914, -83.06622');
+  });
+
+  it('keeps the full geocoder description when the city is unavailable', async () => {
+    const provider = createGeographyProvider({ geocoder: { ...geocoder, searchAddress: async () => [{ ...woodward, city: null }] } });
+    const [suggestion] = await provider.findAddresses('5057 Woodward');
+    expect(suggestion.hierarchyLabel).toBe(woodward.label);
+  });
+
+  it('uses the published region name when its code is unavailable', async () => {
+    const provider = createGeographyProvider({ geocoder: { ...geocoder, searchAddress: async () => [{ ...woodward, admin1Code: null }] } });
+    const [suggestion] = await provider.findAddresses('5057 Woodward');
+    expect(suggestion.hierarchyLabel).toBe('Detroit, Michigan, United States');
+  });
+
+  it.each([
+    ['48202', 'United States'],
+    ['N0L 1G2', 'Canada'],
+  ])('shows only the country beneath postal suggestion %s', async (query, country) => {
+    const provider = createGeographyProvider();
+    const { data } = await provider.searchLocations({ query });
+    expect(data).toHaveLength(1);
+    expect(data[0].hierarchyLabel).toBe(country);
   });
 
   it('adds the geocoded centre to a ZIP code once, and still works without it', async () => {

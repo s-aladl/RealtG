@@ -37,17 +37,18 @@ PropertyScout is a Manifest V3 Chrome extension that needs no server of ours. `p
 - **All user data lives in the browser's IndexedDB** through `src/storage`. Only the theme uses `localStorage`. There is no sign-in and no account.
 - **Layering:** pure logic in `src/domain`, website collectors in `src/collectors`, persistence in `src/storage`, page drivers and static-data clients in `src/integrations`, app services in `src/services`, React hooks over the services in `src/hooks`, UI in `src/features` and `src/components`. Components never call storage, drivers or collectors directly; they read and change state through `src/hooks` (or a service method in an event handler).
 - **A location is a geographic area**, identified by a stable id and country (`src/domain/models/geo.ts`), never a bare string. ZIP/postal codes are `us-zip-…`/`ca-postal-…`; geocoded addresses are points `us-pt-<lat>_<lng>[-<zip>]` (`src/domain/geo/point.ts`) that resolve without storage.
-- **Geocoding** goes through the `Geocoder` interface (`src/integrations/geocoding/nominatim.ts`). Nominatim's policy: at most one request per second, no search-as-you-type, attribution shown. Results are remembered in the `places` store. Never geocode per keystroke.
+- **Geocoding** goes through the `Geocoder` interface (`src/integrations/geocoding/nominatim.ts`), one shared instance (`src/services/geography/provider.ts`), so every request uses the same queue. Nominatim's policy: at most one request per second, no search-as-you-type, attribution shown. Results are remembered in the `places` store. Never geocode per keystroke, and never geocode listings automatically (see *Listings map*).
 - **CAD and USD are never converted or combined.**
 - **Do not invent values.** Missing metrics are `null` with a reason.
 
 ## Layout
 
 ```
-src/config/               sources.ts (the two connected sites), countries.ts (labels, locale, currency), statistics.ts (statistics server URL)
+src/config/               sources.ts (the two connected sites), countries.ts (labels, locale, currency), statistics.ts (statistics server URL), map.ts (OpenFreeMap styles)
 src/domain/
   sources/                models.ts, merge.ts (dedup + canonical price), unifiedFeed.ts (unified list + neighbourhood snapshots), listingKind.ts, connectedFeeds.ts
   listings/filters.ts     listing filters and sorting
+  map/listingMap.ts       listings → GeoJSON points, price bands vs. the average asking price, search square, map extent
   geo/                    postal codes, points, squares, search areas, typed localities
   statistics/             models.ts (area + series shape shared by both countries), series.ts (latest values, comparisons, key-figure calculations, grouping)
   statcan/, acs/          per country: areas.ts (location → census areas), highlights.ts (key figures, topic order), models.ts (manifest)
@@ -70,15 +71,16 @@ src/services/
   workspace/workspace.ts  opens storage, hydrates the source manager and coordinator, debounced saves, save status
   sources/                SourceManager, feedPersistence, app instances (index.ts)
   collection/coordinator.ts  collectors → SourceAdapters, one-at-a-time queue, live progress, controls, interrupted list
-  geography/              geographyProvider.ts (ZIP/postal codes and geocoded addresses), React Query hooks
+  geography/              geographyProvider.ts (ZIP/postal codes and geocoded addresses), listingPositions.ts (map positions, "Locate by address"), provider.ts (the shared geocoder), React Query hooks
   statistics/             statcanQueries.ts, acsQueries.ts (React Query hooks over the published files)
 src/main.tsx, App.tsx     entry (opens the workspace, then renders) and the shell: sidebar, open location or welcome page, mobile nav, property drawer
-src/hooks/                useDashboardState (URL state), useSources (source manager + coordinator), useWorkspace (saved properties, preferences, snapshots, save status), useSavedSearches, useTheme, useDebouncedValue
+src/hooks/                useDashboardState (URL state), useSources (source manager + coordinator), useWorkspace (saved properties, preferences, snapshots, save status), useSavedSearches, useListingPositions, useTheme, useDebouncedValue
 src/components/           shared UI: States (empty/unavailable/error, Skeleton, Section), CountryFlag, LocationTypeIcon
 src/features/
   sidebar/                Sidebar (search box, size picker, save status, theme), LocationSearch, SearchSizePicker, SavedSearches (saved + recent)
   location/               LocationView (header, Listings / Market tabs), Welcome
   listings/               ListingsView (feed + sources panel), ListingsFeed, ListingFiltersBar, PropertyCard, PropertyDrawer, SourcesPanel, SourceBadge
+  map/                    ListingsMap (lazy-loaded map above the feed), layers.ts (layer toggles, MapLibre sources/layers, marker colours), maplibre.ts (worker set-up)
   market/                 StatisticsDashboard (shared) with CanadaStatistics and UnitedStatesStatistics, charts, format
 public/                   manifest.json (MV3), theme.js (copied to dist/ as-is)
 scripts/python.mjs        runs a Python script with the .venv interpreter (npm run stats)
@@ -93,7 +95,7 @@ statistics-server/        separate read-only statistics service (README.md: layo
 
 ## Storage
 
-Object stores (`STORE_NAMES`): `savedSearches`, `savedProperties`, `preferences`, `locationFeeds` (per-location, per-source state), `listings` (the unified deduplicated list per location), `neighbourhoodStats` (asking-price snapshots per location, newest first, capped at 60), `collectionCheckpoints`, `places` (geocoded addresses and ZIP centres), `meta`.
+Object stores (`STORE_NAMES`): `savedSearches`, `savedProperties`, `preferences`, `locationFeeds` (per-location, per-source state), `listings` (the unified deduplicated list per location), `neighbourhoodStats` (asking-price snapshots per location, newest first, capped at 60), `collectionCheckpoints`, `places` (geocoded addresses and ZIP centres by location id, and geocoded listing positions as `listing:<propertyKey>`), `meta`.
 
 - Adding a store means adding it to `STORE_NAMES` **and** bumping `DB_VERSION` in `indexedDb.ts`. Upgrades only add stores and never delete data.
 - `listings` and `neighbourhoodStats` are derived from `locationFeeds` and written with it in one transaction (`WorkspaceRepository.putLocation`). Never write them separately.
@@ -126,6 +128,17 @@ Keep `src/collectors/**/*.test.ts`, `src/services/collection/coordinator.test.ts
 4. `mergeSourceRecords` groups records by `propertyKey` (normalised street, unit, postal code, country).
 5. **Canonical price rule** (freshness, then data quality): take the most recently checked record; every record checked within 24 hours of it counts as fresh; among fresh records the source ranked highest in the catalogue order supplies the price. Prices are never averaged. All source prices stay on `AggregatedProperty.sources` and are shown when a card is expanded. Change the rule only in `merge.ts`, with its tests and this section.
 6. Statistics (`computeFeedStatistics`) and the "vs. area average" figure count each unique property once. The feed filters All / Homes / Lots & land (`listingKind.ts`), and its statistics describe the selected kind, so lot prices never skew home averages. The area-average figure is context only; it is not a valuation.
+
+## Listings map
+
+`src/features/map/ListingsMap.tsx`, shown above the cards in the listings tab (the **Map** button hides it; `showMap` preference). MapLibre GL JS renders OpenFreeMap's free vector tiles (`src/config/map.ts`: Positron for light, Dark for dark; no key, no host permission). The map chunk is loaded lazily with `React.lazy`.
+
+- **One list.** The map draws `ListingsFeed`'s `visible` list: the unified feed after the kind, saved-only, source and filter choices, every page. Never build a separate dataset for the map. `listingFeatures` turns it into one GeoJSON FeatureCollection used by two sources (`listings`, clustered; `listing-points`, unclustered, for the selected marker).
+- **Selection** is one state in `ListingsFeed` (`MapSelection`, with its origin). A marker click selects the card (highlight; "Show in list" scrolls to it); a card's map-pin button, or opening the details drawer, selects the marker; a selection from the list pans the map. A listing hidden by the filters is never selected.
+- **Colours** compare the canonical asking price with the feed's average asking price for the selected kind (`differenceFromAveragePrice`, bands at ±5% and ±20%): blue below, grey near, red above, hollow without a price. Context only, not a valuation. The palettes in `layers.ts` were checked for contrast and colour blindness on both map styles; re-check any change.
+- **Positions** are the sources' own coordinates. Listings without them stay in the list and are counted ("N without a position"). **Locate by address** geocodes them only when clicked: through the shared `Geocoder` (`locateAddress`: a structured search, then one free-text search), at most 40 per click, rejecting results more than 25 km from the search centre, stopping at the first service error. Found positions go to `places` as `listing:<propertyKey>`; misses are not retried in the session. Never invent or approximate a position.
+- **Layers** (`MAP_LAYERS` in `layers.ts`) are installed when first switched on, and again after the theme swaps the style (`style.load`). Each declares whether its data exists. There are two: listings and nearby amenities (schools, grocery stores, hospitals and clinics from the tiles' `poi` layer, drawn at every zoom with no minimum, names included). Add a layer only with real data behind it; a layer without data shows its reason and cannot be switched on. Census boundaries would come through the statistics server (new published files and routes, documented in its README), never from `src/`.
+- **Extension specifics:** MapLibre's worker is shipped as a file and named with `setWorkerUrl` (`maplibre.ts`), which the MV3 policy allows (no blob: or eval). MapLibre's stylesheet sets `position: relative` on the map element, so size the container with `h-full w-full`, not `absolute inset-0`.
 
 ## Collection tab (extension driver)
 
@@ -171,9 +184,9 @@ U.S. Census Bureau ACS:
 
 - `src/collectors/**`: extraction fixtures, mappers, session engine (pagination, countdown, pause/resume, verification, recovery, repeated pages, cancellation).
 - `src/storage/storage.test.ts`: driver contract on IndexedDB (fake-indexeddb) and memory; unified listings and statistics snapshots.
-- `src/services/**`: source manager, merging, canonical rule, feed persistence, coordinator queue/resume/controls, workspace load and save.
+- `src/services/**`: source manager, merging, canonical rule, feed persistence, coordinator queue/resume/controls, workspace load and save, listing positions (address lookup, caching, distance check, limit, cancel).
 - `src/integrations/**`: the collection tab driver (URL rules, opening/closing the tab, pagination, rereads, closed tabs, cancellation, in-page scripts) and the statistics clients.
-- `src/domain/**`: geometry, squares, typed city, filters, formatting, statistics, listing kinds, source catalogue, census area matching and key figures.
+- `src/domain/**`: geometry, squares, typed city, filters, formatting, statistics, listing kinds, source catalogue, census area matching and key figures, map features (price bands, positions, extent).
 - `statistics-server/tests/`: the statistics server (routes, caching, ETag, gzip, CORS, path safety, read-only, port in use), the Statistics Canada import (parsing, incremental diffs, retries, export, postal lookup) and the ACS import (label matching, special values, key handling, retries, incremental diffs, hierarchy, export).
 
 Add a test with any change to these behaviours.

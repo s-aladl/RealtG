@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bookmark, BookmarkCheck, ChevronDown, ExternalLink, House, LandPlot } from 'lucide-react';
+import { Bookmark, BookmarkCheck, ChevronDown, ExternalLink, House, LandPlot, MapPin } from 'lucide-react';
 import { COUNTRIES } from '@/config/countries';
 import { sourceById } from '@/config/sources';
 import { pricePerSqft } from '@/domain/listings/filters';
@@ -17,10 +17,12 @@ interface Props {
   areaDifferencePct: number | null;
   saved: boolean;
   onToggleSave: () => void;
+  /** Selects the property on the map; absent when the map is hidden or the property has no position. */
+  onShowOnMap?: () => void;
 }
 
 /** One unique property with every source that lists it. */
-export function PropertyCard({ property, layout, selected, onOpenAnalysis, areaDifferencePct, saved, onToggleSave }: Props) {
+export function PropertyCard({ property, layout, selected, onOpenAnalysis, areaDifferencePct, saved, onToggleSave, onShowOnMap }: Props) {
   const [expanded, setExpanded] = useState(false);
   const { listing, sources } = property;
   const country = listing.countryCode;
@@ -31,7 +33,7 @@ export function PropertyCard({ property, layout, selected, onOpenAnalysis, areaD
   const land = kindOf(listing) === 'land';
 
   return (
-    <article className={`card flex flex-col overflow-hidden transition-shadow hover:shadow-sm ${selected ? 'ring-2 ring-accent' : ''}`}>
+    <article data-property-key={property.key} className={`card flex flex-col overflow-hidden transition-shadow hover:shadow-sm ${selected ? 'ring-2 ring-accent' : ''}`}>
       <div className={list ? 'flex flex-col sm:flex-row' : 'flex flex-col'}>
         <div className={`relative flex shrink-0 items-center justify-center bg-surface-2 text-ink-3 ${list ? 'h-24 sm:h-auto sm:w-36' : 'h-28'}`} role="img" aria-label="No photograph available">
           {listing.photos?.[0] ? <img src={listing.photos[0]} alt={listing.address.line1} className="absolute inset-0 h-full w-full object-cover" loading="lazy" /> : land ? <LandPlot className="size-7" aria-hidden /> : <House className="size-7" aria-hidden />}
@@ -97,6 +99,11 @@ export function PropertyCard({ property, layout, selected, onOpenAnalysis, areaD
             {sources.map((s) => sourceById(s.sourceId)?.name ?? s.sourceId).join(' · ')}
           </span>
         </div>
+        {onShowOnMap && (
+          <button type="button" className="icon-btn size-7" aria-label={`Show ${formatStreetAddress(listing.address)} on the map`} title="Show on map" onClick={onShowOnMap}>
+            <MapPin className="size-4" aria-hidden />
+          </button>
+        )}
         <button type="button" className="btn h-7 shrink-0 px-2 text-[12px]" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
           {sources.length} source{sources.length === 1 ? '' : 's'}
           <ChevronDown className={`size-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden />

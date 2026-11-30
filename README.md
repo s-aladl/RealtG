@@ -37,11 +37,3 @@ npm run typecheck
 npm run lint
 npm test
 ```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organized and the rules for changing it.
-
-## Troubleshooting
-
-- **A search is slow or stuck:** keep the collection tab in front. Chrome slows down hidden tabs.
-- **A site keeps failing:** it's limiting requests. Wait about an hour before searching it again.
-- **Changes don't show up:** rebuild, then reload the extension at `chrome://extensions`.

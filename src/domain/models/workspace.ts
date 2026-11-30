@@ -32,4 +32,8 @@ export interface Preferences {
   disabledSources?: Record<string, boolean>;
   /** Search size chosen under the search box for new searches (square side in km); null = a ZIP code's own area. */
   searchSquareKm?: number | null;
+  /** Whether the map above the listings is shown. */
+  showMap?: boolean;
+  /** Map layers switched on (`MapLayerId`s); unknown ids are ignored. */
+  mapLayers?: string[];
 }

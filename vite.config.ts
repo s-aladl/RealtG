@@ -12,6 +12,8 @@ export default defineConfig({
   // Root-relative alias: `@/x` resolves to `<project>/src/x`.
   resolve: { alias: { '@': '/src' } },
   build: {
+    // The lazily loaded map chunk is MapLibre GL (about 1.1 MB); everything else stays far below this.
+    chunkSizeWarningLimit: 1200,
     rollupOptions: {
       input: { app: 'index.html', background: 'src/extension/background.ts' },
       // The manifest names the service worker's file, so it keeps a fixed name.

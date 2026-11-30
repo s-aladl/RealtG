@@ -143,3 +143,29 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* MapLibre's popups and controls, in the app's colours. */
+.maplibregl-popup.map-hover .maplibregl-popup-content {
+  @apply rounded-md border border-line bg-surface px-2 py-1 text-[12px] font-medium text-ink shadow-md;
+}
+.maplibregl-popup.map-hover .maplibregl-popup-tip {
+  display: none;
+}
+.dark .maplibregl-ctrl-group {
+  @apply bg-surface-3;
+}
+.dark .maplibregl-ctrl-group button + button {
+  border-top-color: var(--border-strong);
+}
+.dark .maplibregl-ctrl button .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+.dark .maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  @apply bg-surface/85 text-ink-2;
+}
+.dark .maplibregl-map .maplibregl-ctrl-attrib a {
+  color: var(--ink-2);
+}
+.dark .maplibregl-map .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}

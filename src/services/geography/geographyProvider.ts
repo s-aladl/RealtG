@@ -10,7 +10,6 @@ import type { GeocodedPlace, Geocoder } from '@/integrations/geocoding/nominatim
 
 const meta = (): ResponseMeta => ({ lastUpdated: new Date().toISOString() });
 const COUNTRY_NAMES: Record<CountryCode, string> = { CA: 'Canada', US: 'United States' };
-const sourcesLabel = (country: CountryCode) => (country === 'US' ? 'Zillow, Redfin' : 'Zillow, Redfin Canada');
 
 /** Remembered geocoded places (the local workspace in the app). */
 export interface PlaceDirectory {
@@ -79,7 +78,7 @@ export function createGeographyProvider(deps: GeographyProviderDeps = {}): Geogr
     async searchLocations({ query, countryCode }) {
       const code = detectPostalCode(query);
       return { data: code && (!countryCode || code.countryCode === countryCode) ? [{ locationId: postalLocationId(code), name: code.formatted, type: 'postal_code' as const, countryCode: code.countryCode,
-        hierarchyLabel: `${COUNTRY_NAMES[code.countryCode]} · ${sourcesLabel(code.countryCode)}`, coverage: 'available' as const }] : [], meta: meta() };
+        hierarchyLabel: COUNTRY_NAMES[code.countryCode], coverage: 'available' as const }] : [], meta: meta() };
     },
     async findAddresses(query, signal) {
       if (!deps.geocoder) throw new DataProviderError('UNAVAILABLE', 'Address search is not available.');
@@ -90,8 +89,12 @@ export function createGeographyProvider(deps: GeographyProviderDeps = {}): Geogr
         const place = { ...match, city: preferTypedCity(typedCity, match.city, match.label) };
         const id = pointLocationId(place.countryCode, place.center, place.postalCode);
         remember(id, place);
+        // Put the city first so similar street addresses are easy to distinguish in the dropdown.
+        const hierarchy = place.city
+          ? [place.city, place.admin1Code ?? place.admin1Name, COUNTRY_NAMES[place.countryCode]].filter(Boolean).join(', ')
+          : place.label;
         return { locationId: id, name: place.name, type: 'address' as const, countryCode: place.countryCode,
-          hierarchyLabel: `${place.label} · ${sourcesLabel(place.countryCode)}`, coverage: 'available' as const };
+          hierarchyLabel: hierarchy, coverage: 'available' as const };
       });
     },
     async getLocation({ locationId }) {

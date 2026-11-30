@@ -30,9 +30,11 @@ describe('typed city', () => {
       searchAddress: async () => [{ kind: 'address', name: '2156 Dorchester Road', label: '2156, Dorchester Road, Dorchester, Thames Centre, Middlesex County, Ontario, N0L 1G2, Canada',
         center: { lat: 43.0, lng: -81.03 }, countryCode: 'CA', postalCode: 'N0L1G2', admin1Code: 'ON', admin1Name: 'Ontario', city: 'Thames Centre' }],
       postalCode: async () => null,
+      locateAddress: async () => null,
     };
     const provider = createGeographyProvider({ geocoder });
     const [suggestion] = await provider.findAddresses('2156 Dorchester Road, Dorchester, ON');
+    expect(suggestion.hierarchyLabel).toBe('Dorchester, ON, Canada');
     const location = (await provider.getLocation({ locationId: suggestion.locationId })).data;
     const city = location.hierarchy.find((ref) => ref.type === 'city')?.name ?? null;
     expect(city).toBe('Dorchester');

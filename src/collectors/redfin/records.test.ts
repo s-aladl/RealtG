@@ -69,7 +69,7 @@ describe('real location provider', () => {
     expect((await provider.getLocation({ locationId: found.data[0].locationId })).data).toMatchObject({ center: null, bbox: null, postalCode: '02108' });
     expect((await provider.searchLocations({ query: 'a fictional city' })).data).toEqual([]);
   });
-  it('offers Canadian codes with Redfin Canada coverage', async () => {
-    expect((await provider.searchLocations({ query: 'M5V 3A8' })).data[0]).toMatchObject({ coverage: 'available', hierarchyLabel: 'Canada · Zillow, Redfin Canada' });
+  it('offers Canadian codes with available coverage and a geographic label', async () => {
+    expect((await provider.searchLocations({ query: 'M5V 3A8' })).data[0]).toMatchObject({ coverage: 'available', hierarchyLabel: 'Canada' });
   });
 });

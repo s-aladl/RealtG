@@ -190,7 +190,7 @@ export function LocationSearch({ onSelect, text: controlledText, onTextChange, d
                     <CountryFlag country={s.countryCode} />
                     <span className="truncate">{s.name}</span>
                   </span>
-                  <span className="block truncate text-[12px] text-ink-3">{s.hierarchyLabel || 'Country'}</span>
+                  <span className="block text-[12px] break-words whitespace-normal text-ink-3">{s.hierarchyLabel || 'Country'}</span>
                 </span>
                 <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-2">
                   {locationTypeLabel(s.type, s.countryCode)}

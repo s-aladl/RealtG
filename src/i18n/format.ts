@@ -81,3 +81,8 @@ export function formatLotSize(sqft: number, country: CountryCode): string {
   const acres = sqft / 43_560;
   return acres >= 0.5 ? `${formatNumber(acres, country, 2)} acres` : `${formatNumber(sqft, country)} sq ft lot`;
 }
+
+/** Short asking price for map markers: "$849K", "$1.25M" (in the listing's own currency). */
+export function formatPriceShort(value: number, country: CountryCode): string {
+  return formatCurrency(value, country, { compact: true, fractionDigits: value >= 1_000_000 ? 2 : 0 });
+}

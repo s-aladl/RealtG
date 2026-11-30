@@ -20,7 +20,7 @@ export const STORE_NAMES = [
   'neighbourhoodStats',
   /** Page-by-page collection progress, used to resume interrupted collections. */
   'collectionCheckpoints',
-  /** Geocoded addresses and postal-code centres, by location id. */
+  /** Geocoded addresses and postal-code centres by location id; geocoded listing positions as `listing:<propertyKey>`. */
   'places',
   'meta',
 ] as const;

@@ -23,10 +23,22 @@ export interface GeocodedPlace {
   city: string | null;
 }
 
+/** A listing's address, for placing a listing that its source published without coordinates. */
+export interface StructuredAddress {
+  street: string;
+  city: string;
+  /** Province or state code. */
+  region: string;
+  postalCode: string;
+  countryCode: CountryCode;
+}
+
 export interface Geocoder {
   searchAddress(query: string, signal?: AbortSignal): Promise<GeocodedPlace[]>;
   /** The centre the geocoder uses for a postal code. */
   postalCode(code: DetectedPostalCode, signal?: AbortSignal): Promise<GeocodedPlace | null>;
+  /** The position of one known address, or null when the geocoder does not know it. */
+  locateAddress(address: StructuredAddress, signal?: AbortSignal): Promise<GeocodedPlace | null>;
 }
 
 export const GEOCODER_ATTRIBUTION = 'Geocoding © OpenStreetMap contributors (Nominatim)';
@@ -107,6 +119,17 @@ export function createNominatimGeocoder(options: NominatimOptions = {}): Geocode
       const results = await get({ postalcode: code.formatted, countrycodes: code.countryCode.toLowerCase(), limit: '1' }, signal);
       const place = results[0] ? toPlace(results[0], 'postal_code') : null;
       return place && place.countryCode === code.countryCode ? { ...place, name: code.formatted, postalCode: place.postalCode ?? code.normalized } : null;
+    },
+    async locateAddress(address, signal) {
+      const countrycodes = address.countryCode.toLowerCase();
+      const structured = Object.fromEntries(Object.entries({ street: address.street, city: address.city, state: address.region, postalcode: address.postalCode })
+        .map(([key, value]) => [key, value.trim().slice(0, 120)]).filter(([, value]) => value));
+      if (!structured.street) return null;
+      // A structured search first; one free-text search when it finds nothing (postal codes often trip it up).
+      let results = await get({ ...structured, countrycodes, limit: '1' }, signal);
+      if (!results.length) results = await get({ q: [address.street, address.city, address.region, address.postalCode].filter((part) => part.trim()).join(', '), countrycodes, limit: '1' }, signal);
+      const place = results[0] ? toPlace(results[0], 'address') : null;
+      return place && place.countryCode === address.countryCode ? place : null;
     },
   };
 }
