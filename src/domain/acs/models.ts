@@ -1,6 +1,6 @@
 /**
  * ACS manifest types. Areas use the shared CensusArea shape, with a published
- * 90% margin of error on each estimate. Published format: statistics-server/ACS.md.
+ * 90% margin of error on each estimate. Published format: statistics-server/README.md ("HTTP interface").
  */
 import type { StatisticsManifest } from '@/domain/statistics/models';
 

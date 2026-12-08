@@ -1,4 +1,4 @@
-"""Statistics Canada tables imported by statcan/importer.py, and the metrics they become.
+"""Statistics Canada tables imported by importer.py, and the metrics they become.
 
 Each `Dataset` names one WDS table (product id) and says which slice of it to keep:
 
@@ -10,7 +10,7 @@ Each `Dataset` names one WDS table (product id) and says which slice of it to ke
 
 Every dimension of a table must be the measure, a breakdown or kept; an unknown dimension
 or a member that no longer exists stops that table's import instead of mixing series.
-Labels are compared after whitespace and dash normalisation (`clean` in statcan/importer.py).
+Labels are compared after whitespace and dash normalisation (`clean` in importer.py).
 
 All tables are published under the Statistics Canada Open Licence; CMHC tables are
 republished by Statistics Canada under the same licence.

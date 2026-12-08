@@ -12,6 +12,7 @@ import type { StatcanManifest } from '@/domain/statcan/models';
 import { STATCAN_HIGHLIGHTS, STATCAN_TOPIC_ORDER } from '@/domain/statcan/highlights';
 import { findSeries, latestPoint, observedPoints } from '@/domain/statistics/series';
 import { useCanadaStatistics } from '@/services/statistics/statcanQueries';
+import { AppreciationTable } from './Appreciation';
 import { LineChart } from './charts';
 import { formatAxisValue, formatRefDate } from './format';
 import { StatisticsDashboard, StatisticsLoading, type DashboardConfig, type DateFormatter } from './StatisticsDashboard';
@@ -51,7 +52,14 @@ function Dashboard({ manifest, areas, notes, loadingAreas }: { manifest: Statcan
     // Each figure is compared with the province (or Canada, when the figure is the province's).
     compareWith: (area, all) => (area.level === 'country' ? null : all.find((a) => a.level === (area.level === 'province' ? 'country' : 'province')) ?? null),
     dateOf,
-    chart: <PriceIndexChart areas={areas} dateOf={dateOf} />,
+    chart: (
+      <>
+        <PriceIndexChart areas={areas} dateOf={dateOf} />
+        <AppreciationTable id="statcan-appreciation" title="New home price change" areas={areas} metric="new_housing_price_index" levelLabel={censusLevelLabel} country="CA"
+          valueLabel="Index" subtitle="Change in the New Housing Price Index (new homes, house and land; December 2016 = 100) from the same month 1, 5 and 10 years earlier, with the yearly rate. Prices of new homes from builders, not resale prices; not adjusted for inflation. Table 18-10-0205-01." />
+        <RentHistoryChart areas={areas} dateOf={dateOf} />
+      </>
+    ),
     footer: <p>Published {new Date(manifest.generated).toLocaleDateString('en-CA', { dateStyle: 'medium' })} from {manifest.datasets.length} tables. Values marked E should be used with caution; missing values were not published by Statistics Canada.</p>,
   };
   return <StatisticsDashboard manifest={manifest} areas={areas} notes={notes} loadingAreas={loadingAreas} config={config} />;
@@ -85,6 +93,33 @@ function PriceIndexChart({ areas, dateOf }: { areas: CensusArea[]; dateOf: (s: S
           format={(value) => formatAxisValue(value, 'Index')}
           formatDate={(date) => dateOf(lines[0].series, date)}
         />
+      </div>
+    </Section>
+  );
+}
+
+const TWO_BEDROOMS = { 'Type of unit': 'Two bedroom units' };
+
+/** CMHC's October average rents for two-bedroom units: the most local area that publishes them, the province and Canada. */
+function RentHistoryChart({ areas, dateOf }: { areas: CensusArea[]; dateOf: (s: StatSeries, d: string) => string }) {
+  const withRent = areas.filter((area) => findSeries(area, 'average_rent', TWO_BEDROOMS).length > 0);
+  const local = withRent.find((area) => area.level !== 'province' && area.level !== 'country');
+  const picks = [
+    local && { area: local, color: 'var(--series-asking)' },
+    ...withRent.filter((area) => area.level === 'province').slice(0, 1).map((area) => ({ area, color: 'var(--series-sold)' })),
+    ...withRent.filter((area) => area.level === 'country').slice(0, 1).map((area) => ({ area, color: 'var(--series-third)' })),
+  ].filter((pick): pick is { area: CensusArea; color: string } => !!pick);
+  const lines = picks.map(({ area, color }) => {
+    const series = findSeries(area, 'average_rent', TWO_BEDROOMS)[0];
+    return { label: `${area.name} (${censusLevelLabel(area.level)})`, color, points: observedPoints(series), series };
+  });
+  if (!lines.some((line) => line.points.length > 1)) return null;
+  return (
+    <Section id="statcan-rent-history" title="Average rent history, 2 bedrooms"
+      subtitle={`CMHC Rental Market Survey (October each year): purpose-built rental rows and apartments of three units and over. Rents of occupied and vacant units, not asking rents. Table ${lines[0].series.source}.`}>
+      <div className="card p-4">
+        <LineChart title="Average rent, two-bedroom units, by area" lines={lines} format={(value) => formatAxisValue(value, 'Dollars', 'CA')}
+          formatDate={(date) => dateOf(lines[0].series, date)} />
       </div>
     </Section>
   );

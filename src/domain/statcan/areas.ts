@@ -1,6 +1,6 @@
 /**
  * Which census areas describe a Canadian location. The rules match
- * `lookup` in statistics-server/statcan/importer.py:
+ * `lookup` in statistics-server/sources/statcan/importer.py:
  * - a postal code's first three characters are its forward sortation area (exact);
  * - the geocoder's city is matched by name to a census subdivision in the province,
  *   whose census hierarchy gives the census division, CMA/CA and province.

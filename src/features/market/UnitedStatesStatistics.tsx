@@ -1,15 +1,26 @@
 /**
- * ACS 5-year estimates for the location's ZIP area, city, county, metro area and state.
+ * Market analytics for U.S. locations: housing market figures (Zillow Research and Redfin Data Center,
+ * HousingMarket), then ACS 5-year estimates for the location's ZIP area, city, county, metro area and state.
  */
 import { ErrorState, UnavailableState } from '@/components/States';
 import { acsComparisonArea, acsLevelLabel } from '@/domain/acs/areas';
 import { ACS_HIGHLIGHTS, ACS_TOPIC_ORDER } from '@/domain/acs/highlights';
-import type { SourceLocation } from '@/domain/models/geo';
+import type { SearchRadius, SourceLocation } from '@/domain/models/geo';
 import { useUnitedStatesStatistics } from '@/services/statistics/acsQueries';
 import { formatSurveyPeriod } from './format';
+import { HousingMarket } from './HousingMarket';
 import { StatisticsDashboard, StatisticsLoading, type DashboardConfig } from './StatisticsDashboard';
 
-export function UnitedStatesStatistics({ location }: { location: SourceLocation }) {
+export function UnitedStatesStatistics({ location, radius }: { location: SourceLocation; radius: SearchRadius | null }) {
+  return (
+    <>
+      <HousingMarket location={location} radius={radius} />
+      <CensusStatistics location={location} />
+    </>
+  );
+}
+
+function CensusStatistics({ location }: { location: SourceLocation }) {
   const stats = useUnitedStatesStatistics({
     postalCode: location.postalCode ?? null,
     city: location.hierarchy.find((ref) => ref.type === 'city')?.name ?? null,

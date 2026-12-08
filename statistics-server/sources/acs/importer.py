@@ -1,15 +1,15 @@
 """U.S. Census Bureau American Community Survey (ACS) 5-year estimates for U.S. market data.
 
-Downloads the tables in acs/datasets.py from the Census Data API for the nation, states,
+Downloads the tables in datasets.py from the Census Data API for the nation, states,
 metro/micro areas, counties, places (cities and towns) and ZIP code tabulation areas, keeps
 them in SQLite (statistics-server/data/acs/acs.sqlite) and publishes static JSON for the app (statistics-server/data/acs/public).
-Standard library only. See statistics-server/ACS.md.
+Standard library only. See statistics-server/README.md ("U.S. Census Bureau ACS").
 
-    python statistics-server/acs/importer.py update            # import new or changed periods, then publish
-    python statistics-server/acs/importer.py update --years 2024 --levels state
-    python statistics-server/acs/importer.py export --force
-    python statistics-server/acs/importer.py status
-    python statistics-server/acs/importer.py lookup 78701 --city Austin --state TX
+    python statistics-server/sources/acs/importer.py update            # import new or changed periods, then publish
+    python statistics-server/sources/acs/importer.py update --years 2024 --levels state
+    python statistics-server/sources/acs/importer.py export --force
+    python statistics-server/sources/acs/importer.py status
+    python statistics-server/sources/acs/importer.py lookup 78701 --city Austin --state TX
 
 The API key comes from the CENSUS_API_KEY environment variable (or statistics-server/.env).
 Data requests send the key to api.census.gov; error messages redact it.
@@ -18,29 +18,26 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import json
 import os
 import re
 import sqlite3
 import sys
 import time
-import unicodedata
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from xml.etree import ElementTree
 
-# Runs as `python statistics-server/acs/importer.py …` or `python -m acs.importer …` (from statistics-server).
-SERVER_DIR = Path(__file__).resolve().parent.parent
+# Runs as `python statistics-server/sources/acs/importer.py …` or `python -m sources.acs.importer …` (from statistics-server).
+SERVER_DIR = Path(__file__).resolve().parents[2]
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
-from acs.datasets import (CBSA_DELINEATION_URL, LEVELS, METRICS, STATE_FIPS, STATUS_NOTES, TABLES,  # noqa: E402
+from sources.acs.datasets import (CBSA_DELINEATION_URL, LEVELS, METRICS, STATE_FIPS, STATUS_NOTES, TABLES,  # noqa: E402
                           ZCTA_COUNTY_URL, Table)
-from publishing import bump_data_version, compact, get_meta, log, set_meta, start_release, utc_now, write_json  # noqa: E402
+from shared.publishing import bump_data_version, compact, get_meta, log, set_meta, start_release, utc_now, write_json  # noqa: E402
+from shared.usgeo import county_cbsas, name_key, xlsx_rows, zcta_counties  # noqa: E402  (shared with the Zillow and Redfin imports)
 
 API = 'https://api.census.gov/data'
 REFERENCE_HOST = 'https://www2.census.gov/'
@@ -483,59 +480,6 @@ def update(db, api: CensusApi, years, levels, force=False, now=utc_now):
 
 # ---------------------------------------------------------------- Area hierarchy
 
-def zcta_counties(text):
-    """{zcta: (county fips, share of the ZCTA's land)} — the county holding most of each ZCTA's land."""
-    lines = text.lstrip('﻿').splitlines()
-    header = lines[0].split('|')
-    zi, ci, part, total = (header.index(name) for name in ('GEOID_ZCTA5_20', 'GEOID_COUNTY_20', 'AREALAND_PART', 'AREALAND_ZCTA5_20'))
-    best = {}
-    for line in lines[1:]:
-        cells = line.split('|')
-        if len(cells) < len(header) or not cells[zi] or not cells[ci]:
-            continue
-        land, whole = float(cells[part] or 0), float(cells[total] or 0)
-        if cells[zi] not in best or land > best[cells[zi]][1]:
-            best[cells[zi]] = (cells[ci], land, whole)
-    return {z: (c, round(land / whole, 4) if whole else None) for z, (c, land, whole) in best.items()}
-
-
-def xlsx_rows(data: bytes):
-    """Rows of the first worksheet of an .xlsx file as lists of strings (standard library only)."""
-    ns = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
-    with zipfile.ZipFile(io.BytesIO(data)) as book:
-        shared = []
-        if 'xl/sharedStrings.xml' in book.namelist():
-            for item in ElementTree.fromstring(book.read('xl/sharedStrings.xml')).findall('m:si', ns):
-                shared.append(''.join(node.text or '' for node in item.iter(f'{{{ns["m"]}}}t')))
-        sheet = ElementTree.fromstring(book.read('xl/worksheets/sheet1.xml'))
-    rows = []
-    for row in sheet.iter(f'{{{ns["m"]}}}row'):
-        cells = {}
-        for cell in row.findall('m:c', ns):
-            column = re.match(r'[A-Z]+', cell.get('r')).group(0)
-            index = 0
-            for char in column:
-                index = index * 26 + ord(char) - 64
-            value = cell.find('m:v', ns)
-            text = cell.find('m:is/m:t', ns)
-            raw = value.text if value is not None else (text.text if text is not None else '')
-            cells[index - 1] = shared[int(raw)] if cell.get('t') == 's' and raw else (raw or '')
-        rows.append([cells.get(i, '') for i in range(max(cells) + 1)] if cells else [])
-    return rows
-
-
-def county_cbsas(rows):
-    """{county fips: cbsa code} from the OMB delineation file."""
-    header_at = next(i for i, row in enumerate(rows) if 'CBSA Code' in row and 'FIPS County Code' in row)
-    header = rows[header_at]
-    code, state, county = header.index('CBSA Code'), header.index('FIPS State Code'), header.index('FIPS County Code')
-    out = {}
-    for row in rows[header_at + 1:]:
-        if len(row) > county and row[code].strip().isdigit() and row[state].strip() and row[county].strip():
-            out[row[state].strip().zfill(2) + row[county].strip().zfill(3)] = row[code].strip()
-    return out
-
-
 def store_hierarchy(db, zctas, cbsas):
     """Parent links: ZCTA → county (most land), county → metro area and state, place → state, state/metro → nation."""
     links = set()
@@ -607,7 +551,7 @@ def short_name(level, name):
 
 
 def export(db, out_dir: Path, force=False, keep_versions=2, now=None):
-    """Publishes the database as static JSON (see publishing.py). Returns the new version, or None
+    """Publishes the database as static JSON (see shared/publishing.py). Returns the new version, or None
     when nothing changed."""
     release = start_release(db, out_dir, force=force, keep_versions=keep_versions, now=now)
     if release is None:
@@ -673,17 +617,6 @@ def export(db, out_dir: Path, force=False, keep_versions=2, now=None):
 
 
 # ---------------------------------------------------------------- Lookup
-
-ABBREVIATIONS = ((r'\bst\.?\s', 'saint '), (r'\bste\.?\s', 'sainte '), (r'\bft\.?\s', 'fort '), (r'\bmt\.?\s', 'mount '))
-
-
-def name_key(text):
-    """Case, accents, punctuation and St./Ft./Mt. do not matter (as cityKey in src/domain/acs/areas.ts)."""
-    text = ''.join(c for c in unicodedata.normalize('NFKD', text) if not unicodedata.combining(c)).lower().strip() + ' '
-    for pattern, replacement in ABBREVIATIONS:
-        text = re.sub(pattern, replacement, text)
-    return re.sub(r'[^a-z0-9]+', ' ', text).strip()
-
 
 PLACE_SUFFIX = re.compile(r'\s+(city and borough|city|town|village|borough|CDP|municipality|plantation|township|zona urbana|comunidad|'
                           r'urban county|(unified|metropolitan|consolidated) government.*)$', re.I)

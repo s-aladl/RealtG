@@ -18,6 +18,17 @@ export function Sparkline({ points, label, className = 'h-8 w-28' }: { points: O
   );
 }
 
+/**
+ * The line through the published values; a gap much longer than the series' usual spacing (months the
+ * source did not publish) breaks the line instead of drawing across it.
+ */
+function linePath(points: ObservedPoint[], x: (value: number) => number, y: (value: number) => number): string {
+  const xs = points.map((p) => dateNumber(p.date));
+  const steps = xs.slice(1).map((value, i) => value - xs[i]).sort((a, b) => a - b);
+  const usual = steps[Math.floor(steps.length / 2)] ?? 0;
+  return points.map((p, i) => `${i && !(xs[i] - xs[i - 1] > usual * 2.5) ? 'L' : 'M'}${x(xs[i]).toFixed(1)},${y(p.value).toFixed(1)}`).join('');
+}
+
 interface ChartLine {
   label: string;
   color: string;
@@ -83,8 +94,7 @@ export function LineChart({ lines, format, formatDate, title }: { lines: ChartLi
           <text key={year} x={x(year)} y={HEIGHT - 8} textAnchor="middle" className="fill-ink-3 text-[11px]">{year}</text>
         ))}
         {lines.map((line) => (
-          <path key={line.label} fill="none" stroke={line.color} strokeWidth="2" strokeLinejoin="round"
-            d={line.points.map((p, i) => `${i ? 'L' : 'M'}${x(dateNumber(p.date)).toFixed(1)},${y(p.value).toFixed(1)}`).join('')} />
+          <path key={line.label} fill="none" stroke={line.color} strokeWidth="2" strokeLinejoin="round" d={linePath(line.points, x, y)} />
         ))}
         {hoverDate && <line x1={x(dateNumber(hoverDate))} x2={x(dateNumber(hoverDate))} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="var(--border-strong)" />}
       </svg>

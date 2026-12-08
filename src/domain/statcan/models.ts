@@ -1,5 +1,5 @@
 /**
- * Statistics Canada manifest types. Published format: statistics-server/STATCAN.md.
+ * Statistics Canada manifest types. Published format: statistics-server/README.md ("HTTP interface").
  */
 import type { StatisticsManifest } from '@/domain/statistics/models';
 

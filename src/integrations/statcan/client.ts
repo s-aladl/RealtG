@@ -1,5 +1,5 @@
 /**
- * Reads the Statistics Canada files from the statistics server (statistics-server/statcan/importer.py
+ * Reads the Statistics Canada files from the statistics server (statistics-server/sources/statcan/importer.py
  * publishes them): `manifest.json`, then the files of the version it names.
  */
 import type { StatcanManifest } from '@/domain/statcan/models';
@@ -18,7 +18,7 @@ export function createStatcanClient(baseUrl: string, fetchImpl?: typeof fetch): 
   return {
     async manifest(signal) {
       const manifest = await get<StatcanManifest>('manifest.json', signal, true);
-      if (!manifest) throw new StatisticsDataError('No Statistics Canada data has been published yet. Run statistics-server/statcan/importer.py update (see statistics-server/STATCAN.md).');
+      if (!manifest) throw new StatisticsDataError('No Statistics Canada data has been published yet. Run statistics-server/update.py statcan (see statistics-server/README.md).');
       if (!manifest.version || !manifest.paths?.geography || !Array.isArray(manifest.datasets)) throw new StatisticsDataError('The Statistics Canada manifest is not in the expected format.');
       return manifest;
     },

@@ -1,0 +1,109 @@
+# Collects, validates and deploys the Zillow Research and Redfin Data Center datasets to the statistics
+# server. See statistics-server/README.md ("Hosting and deployment") for the secrets and the server set-up.
+#
+# Both sources publish monthly (Redfin in the second week, Zillow around the 16th), so the schedule checks
+# daily from the 8th to the 25th and once more on the 1st. A check costs a few HEAD requests: files whose
+# ETag matches the live manifest are not downloaded, and nothing is published or deployed.
+name: Statistics data
+
+on:
+  schedule:
+    - cron: '17 15 8-25 * *'
+    - cron: '17 15 1 * *'
+  workflow_dispatch:
+    inputs:
+      datasets:
+        description: Datasets to update (space-separated)
+        default: zillow redfin
+      force:
+        description: Rebuild even when the source files are unchanged
+        type: boolean
+        default: false
+      deploy:
+        description: Deploy published versions to the statistics server
+        type: boolean
+        default: true
+
+# One data job at a time (updates and rollbacks); a queued run waits instead of cancelling a deployment.
+concurrency:
+  group: statistics-data
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      PUBLIC_URL: ${{ vars.STATISTICS_PUBLIC_URL || 'https://192-18-158-93.sslip.io/statistics' }}
+      DATASETS: ${{ inputs.datasets || 'zillow redfin' }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Is deployment configured?
+        id: config
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -n "$DEPLOY_HOST" ]; then echo "configured=true" >> "$GITHUB_OUTPUT"; else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Deployment secrets are not set (DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS). Scheduled runs stop here; manual runs build and validate without deploying."
+          fi
+
+      - name: Statistics server tests
+        run: python -m unittest discover -s statistics-server -p "test_*.py"
+
+      - name: Collect, validate and publish
+        id: update
+        if: steps.config.outputs.configured == 'true' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          python statistics-server/update.py $DATASETS --previous-base "$PUBLIC_URL" \
+            ${{ inputs.force && '--force' || '' }} --status statistics-server/data/status.json
+
+      - name: Summary
+        if: always() && hashFiles('statistics-server/data/status.json') != ''
+        run: python statistics-server/deploy/summary.py statistics-server/data/status.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy
+        if: >-
+          steps.config.outputs.configured == 'true' && steps.update.outcome != 'skipped' &&
+          (github.event_name == 'schedule' || inputs.deploy) && hashFiles('statistics-server/data/status.json') != ''
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_LAYOUT: ${{ vars.DEPLOY_LAYOUT || 'static' }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          PUBLISHED: ${{ steps.update.outputs.published }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' > ~/.ssh/config
+          bash statistics-server/deploy/deploy.sh $PUBLISHED --status statistics-server/data/status.json
+
+      - name: Keep the status and manifests
+        if: always() && hashFiles('statistics-server/data/status.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: statistics-status-${{ github.run_id }}
+          path: |
+            statistics-server/data/status.json
+            statistics-server/data/*/public/manifest.json
+          retention-days: 30
+
+      - name: Fail when a dataset failed
+        if: steps.update.outcome == 'failure'
+        run: |
+          echo "::error::Datasets that failed: ${{ steps.update.outputs.failed }} (their previous versions stay live)"
+          exit 1

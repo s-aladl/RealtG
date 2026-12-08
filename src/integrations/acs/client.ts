@@ -1,5 +1,5 @@
 /**
- * Reads the U.S. Census Bureau ACS files from the statistics server (statistics-server/acs/importer.py
+ * Reads the U.S. Census Bureau ACS files from the statistics server (statistics-server/sources/acs/importer.py
  * publishes them): `manifest.json`, then the files of the version it names. The Census API key is
  * used only by the import script and never reaches the browser.
  */
@@ -20,7 +20,7 @@ export function createAcsClient(baseUrl: string, fetchImpl?: typeof fetch): AcsC
   return {
     async manifest(signal) {
       const manifest = await get<AcsManifest>('manifest.json', signal, true);
-      if (!manifest) throw new StatisticsDataError('No U.S. Census Bureau data has been published yet. Run statistics-server/acs/importer.py update (see statistics-server/ACS.md).');
+      if (!manifest) throw new StatisticsDataError('No U.S. Census Bureau data has been published yet. Run statistics-server/update.py acs (see statistics-server/README.md).');
       if (!manifest.version || !manifest.paths?.geography || !manifest.paths?.places || !Array.isArray(manifest.datasets)) {
         throw new StatisticsDataError('The U.S. Census Bureau manifest is not in the expected format.');
       }

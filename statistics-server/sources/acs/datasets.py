@@ -1,4 +1,4 @@
-"""American Community Survey tables imported by acs/importer.py, and the metrics they become.
+"""American Community Survey tables imported by importer.py, and the metrics they become.
 
 Each `Table` names one ACS 5-year table (group) and the variables kept from it. Variables are
 found by their label path, not their code, because codes and label punctuation change between
@@ -17,6 +17,10 @@ Data profile tables (`DP…`) come from the acs/acs5/profile dataset, the others
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+# State codes and the Census Bureau reference files for the area hierarchy are shared with the Zillow and Redfin
+# imports (shared/usgeo.py); re-exported here for importer.py.
+from shared.usgeo import CBSA_DELINEATION_URL, STATE_FIPS, ZCTA_COUNTY_URL  # noqa: F401
 
 
 @dataclass(frozen=True)
@@ -136,15 +140,3 @@ LEVELS = {
     'zcta': ('zip_code_area', 'zip code tabulation area:*'),
 }
 
-STATE_FIPS = {
-    'AL': '01', 'AK': '02', 'AZ': '04', 'AR': '05', 'CA': '06', 'CO': '08', 'CT': '09', 'DE': '10', 'DC': '11', 'FL': '12',
-    'GA': '13', 'HI': '15', 'ID': '16', 'IL': '17', 'IN': '18', 'IA': '19', 'KS': '20', 'KY': '21', 'LA': '22', 'ME': '23',
-    'MD': '24', 'MA': '25', 'MI': '26', 'MN': '27', 'MS': '28', 'MO': '29', 'MT': '30', 'NE': '31', 'NV': '32', 'NH': '33',
-    'NJ': '34', 'NM': '35', 'NY': '36', 'NC': '37', 'ND': '38', 'OH': '39', 'OK': '40', 'OR': '41', 'PA': '42', 'RI': '44',
-    'SC': '45', 'SD': '46', 'TN': '47', 'TX': '48', 'UT': '49', 'VT': '50', 'VA': '51', 'WA': '53', 'WV': '54', 'WI': '55',
-    'WY': '56', 'PR': '72',
-}
-
-#: Free Census Bureau reference files for the area hierarchy (no key needed).
-ZCTA_COUNTY_URL = 'https://www2.census.gov/geo/docs/maps-data/data/rel2020/zcta520/tab20_zcta520_county20_natl.txt'
-CBSA_DELINEATION_URL = 'https://www2.census.gov/programs-surveys/metro-micro/geographies/reference-files/2023/delineation-files/list1_2023.xlsx'

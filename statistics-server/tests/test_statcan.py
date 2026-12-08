@@ -8,9 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-import publishing
-from statcan import importer as sc
-from statcan.datasets import CENSUS_COUNTS, Dataset, census
+from shared import publishing
+from sources.statcan import importer as sc
+from sources.statcan.datasets import CENSUS_COUNTS, Dataset, census
 
 # Excerpts copied verbatim from Statistics Canada's full-table CSV downloads.
 NHPI_HEADER = '"REF_DATE","GEO","DGUID","New housing price indexes","UOM","UOM_ID","SCALAR_FACTOR","SCALAR_ID","VECTOR","COORDINATE","VALUE","STATUS","SYMBOL","TERMINATED","DECIMALS"'
@@ -276,7 +276,7 @@ class UpdateTests(Database):
         sc.store_table(self.db, retired, io.StringIO(f'{header}\n{row}'), now='t')
         version = publishing.get_meta(self.db, 'data_version')
         results = sc.update(self.db, self.wds, [NHPI], self.root / 'downloads', pause=0)
-        self.assertIn((34100127, 'removed', 'no longer in statcan/datasets.py'), results)
+        self.assertIn((34100127, 'removed', 'no longer in sources/statcan/datasets.py'), results)
         self.assertEqual(self.db.execute('SELECT count(*) FROM observations WHERE product_id = 34100127').fetchone()[0], 0)
         self.assertIsNone(self.db.execute('SELECT 1 FROM datasets WHERE product_id = 34100127').fetchone())
         self.assertGreater(int(publishing.get_meta(self.db, 'data_version')), int(version))
@@ -349,7 +349,7 @@ class ExportTests(Database):
 
 class RegistryTests(unittest.TestCase):
     def test_every_metric_is_described_and_table_ids_are_unique(self):
-        from statcan.datasets import DATASETS, METRICS
+        from sources.statcan.datasets import DATASETS, METRICS
         ids = [d.product_id for d in DATASETS]
         self.assertEqual(len(ids), len(set(ids)))
         for spec in DATASETS:

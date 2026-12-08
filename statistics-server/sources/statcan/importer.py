@@ -1,16 +1,16 @@
 """Statistics Canada housing statistics: download, normalise, store and publish.
 
-    python statistics-server/statcan/importer.py update [--tables 18100205,98100019] [--force]
-    python statistics-server/statcan/importer.py export [--force]
-    python statistics-server/statcan/importer.py status
-    python statistics-server/statcan/importer.py lookup "N6A 1J3" --city London --province ON
+    python statistics-server/sources/statcan/importer.py update [--tables 18100205,98100019] [--force]
+    python statistics-server/sources/statcan/importer.py export [--force]
+    python statistics-server/sources/statcan/importer.py status
+    python statistics-server/sources/statcan/importer.py lookup "N6A 1J3" --city London --province ON
 
 `update` asks the Web Data Service (WDS) for every table's release time in one request,
 downloads only tables that were released since the last import (or whose definition in
-statcan/datasets.py changed), and applies each table's differences to the SQLite database
+datasets.py changed), and applies each table's differences to the SQLite database
 in one transaction. It then publishes static JSON files for the extension (`export`).
 
-Configuration, storage format and table coverage: statistics-server/STATCAN.md.
+Configuration, storage format and table coverage: statistics-server/README.md ("Statistics Canada and CMHC").
 """
 from __future__ import annotations
 
@@ -29,12 +29,12 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-# Runs as `python statistics-server/statcan/importer.py …` or `python -m statcan.importer …` (from statistics-server).
-SERVER_DIR = Path(__file__).resolve().parent.parent
+# Runs as `python statistics-server/sources/statcan/importer.py …` or `python -m sources.statcan.importer …` (from statistics-server).
+SERVER_DIR = Path(__file__).resolve().parents[2]
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
-from statcan.datasets import DATASETS, FSA_PROVINCES, GEO_LEVELS, METRICS, PROVINCE_CODES, STATUS_NOTES, Dataset  # noqa: E402
-from publishing import bump_data_version, compact, log, start_release, utc_now, write_json  # noqa: E402
+from sources.statcan.datasets import DATASETS, FSA_PROVINCES, GEO_LEVELS, METRICS, PROVINCE_CODES, STATUS_NOTES, Dataset  # noqa: E402
+from shared.publishing import bump_data_version, compact, log, start_release, utc_now, write_json  # noqa: E402
 
 WDS = 'https://www150.statcan.gc.ca/t1/wds/rest'
 DOWNLOAD_HOST = 'https://www150.statcan.gc.ca/'
@@ -393,7 +393,7 @@ def record_failure(db, spec: Dataset, error, now):
 # ---------------------------------------------------------------- Update
 
 def remove_retired_tables(db, registry=DATASETS):
-    """Deletes stored data of tables no longer in statcan/datasets.py, so they stop being published."""
+    """Deletes stored data of tables no longer in sources/statcan/datasets.py, so they stop being published."""
     keep = {spec.product_id for spec in registry}
     retired = [pid for (pid,) in db.execute('SELECT product_id FROM datasets') if pid not in keep]
     if retired:
@@ -407,7 +407,7 @@ def remove_retired_tables(db, registry=DATASETS):
 
 def update(db, wds: Wds, specs, work_dir: Path, force=False, pause=1.0, now=utc_now):
     """Imports tables released since their last import. Returns [(product id, outcome, details)]."""
-    results = [(pid, 'removed', 'no longer in statcan/datasets.py') for pid in remove_retired_tables(db)]
+    results = [(pid, 'removed', 'no longer in sources/statcan/datasets.py') for pid in remove_retired_tables(db)]
     known = {row[0]: row[1:] for row in db.execute('SELECT product_id, release_time, definition, error FROM datasets')}
     try:
         metadata = wds.cube_metadata([spec.product_id for spec in specs])
@@ -463,7 +463,7 @@ def table_frequency(metadata_text):
 # ---------------------------------------------------------------- Export
 
 def export(db, out_dir: Path, force=False, keep_versions=3, now=None):
-    """Publishes the database as static JSON (see publishing.py). Returns the new version, or None
+    """Publishes the database as static JSON (see shared/publishing.py). Returns the new version, or None
     when nothing changed."""
     release = start_release(db, out_dir, force=force, keep_versions=keep_versions, now=now)
     if release is None:
@@ -585,7 +585,7 @@ def select(tables):
     by_id = {spec.product_id: spec for spec in DATASETS}
     unknown = [t for t in wanted if t not in by_id]
     if unknown:
-        raise SystemExit(f'Not in statcan/datasets.py: {unknown}')
+        raise SystemExit(f'Not in sources/statcan/datasets.py: {unknown}')
     return [by_id[t] for t in wanted]
 
 
@@ -605,7 +605,7 @@ def main(argv=None):
     parser.add_argument('--out', type=Path, help='published files (default: <data-dir>/public)')
     commands = parser.add_subparsers(dest='command', required=True)
     run = commands.add_parser('update', help='import released tables, then export when anything changed')
-    run.add_argument('--tables', help='product ids, e.g. 18100205,98100019 (default: all in statcan/datasets.py)')
+    run.add_argument('--tables', help='product ids, e.g. 18100205,98100019 (default: all in sources/statcan/datasets.py)')
     run.add_argument('--force', action='store_true', help='download even when the release has not changed')
     run.add_argument('--no-export', action='store_true')
     run.add_argument('--max-download-mb', type=int, default=200)

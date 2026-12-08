@@ -104,7 +104,7 @@ function LoadedLocation({ location, view, ...props }: Props & { location: Source
       ) : location.countryCode === 'CA' ? (
         <CanadaStatistics location={location} />
       ) : (
-        <UnitedStatesStatistics location={location} />
+        <UnitedStatesStatistics location={location} radius={radius} />
       )}
     </>
   );

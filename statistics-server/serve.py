@@ -1,5 +1,5 @@
-"""PropertyScout statistics server: serves the published Statistics Canada and U.S. Census Bureau
-ACS files over read-only HTTP.
+"""PropertyScout statistics server: serves the published Statistics Canada, U.S. Census Bureau ACS,
+Zillow Research and Redfin Data Center files over read-only HTTP.
 
     python statistics-server/serve.py                      # http://127.0.0.1:8788; also npm run stats
     python statistics-server/serve.py --host 0.0.0.0 --port 8788
@@ -7,13 +7,14 @@ ACS files over read-only HTTP.
 Data routes support GET and HEAD; OPTIONS provides CORS preflight responses:
 
     /health                 {"service": "propertyscout-statistics", "datasets": {"statcan": "<version>" | null, "acs": …}}
-    /statcan/<path>.json    data/statcan/public/<path>.json  (statcan/importer.py)
-    /acs/<path>.json        data/acs/public/<path>.json      (acs/importer.py)
+    /status.json            data/status.json: the last import of each dataset (update.py)
+    /<dataset>/<path>.json  data/<dataset>/public/<path>.json for each dataset in catalog.py
+                            (statcan, acs, zillow, redfin)
 
 `manifest.json` is sent with `Cache-Control: no-cache` and an ETag (revalidated, usually a 304);
 files under `v/<version>/` never change and are cached as immutable. Responses are gzipped when
-the client accepts it. The data is public (Statistics Canada Open Licence, Census Bureau public
-data), so every origin may read it (`--allow-origin`). Standard library only.
+the client accepts it. The data is published for anyone to read (each manifest names its licence and
+attribution), so every origin may read it (`--allow-origin`). Standard library only.
 
 In production a plain web server (nginx, a CDN or object storage) can serve the same folders with
 the same headers instead; see README.md.
@@ -32,10 +33,12 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
-DATASETS = {
-    'statcan': HERE / 'data' / 'statcan' / 'public',
-    'acs': HERE / 'data' / 'acs' / 'public',
-}
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+from catalog import DATA_DIR, DATASETS as CATALOG  # noqa: E402
+
+DATASETS = {name: dataset.public_dir for name, dataset in CATALOG.items()}
+STATUS_FILE = DATA_DIR / 'status.json'
 SERVICE = 'propertyscout-statistics'
 SEGMENT = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
 GZIP_MIN_BYTES = 1024
@@ -47,8 +50,9 @@ class StatisticsServer(ThreadingHTTPServer):
     # server would keep answering. Fail instead.
     allow_reuse_address = sys.platform != 'win32'
 
-    def __init__(self, address, datasets: dict[str, Path], allow_origin: str = '*', verbose: bool = False):
+    def __init__(self, address, datasets: dict[str, Path], allow_origin: str = '*', verbose: bool = False, status_file: Path | None = None):
         self.datasets = {name: Path(folder).resolve() for name, folder in datasets.items()}
+        self.status_file = Path(status_file).resolve() if status_file else None
         self.allow_origin = allow_origin
         self.verbose = verbose
         super().__init__(address, Handler)
@@ -87,13 +91,14 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ['health']:
             versions = {name: self.manifest_version(folder) for name, folder in self.server.datasets.items()}
             return self.send_json(HTTPStatus.OK, {'service': SERVICE, 'datasets': versions}, 'no-store', head)
-        file = self.resolve(parts)
+        status = parts == ['status.json'] and self.server.status_file is not None and self.server.status_file.is_file()
+        file = self.server.status_file if status else self.resolve(parts)
         if file is None:
             return self.send_json(HTTPStatus.NOT_FOUND, {'error': 'Not found.'}, 'no-store', head)
 
         stat = file.stat()
         etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
-        manifest = file.name == 'manifest.json' and len(parts) == 2
+        manifest = status or (file.name == 'manifest.json' and len(parts) == 2)
         cache = 'no-cache' if manifest else 'public, max-age=31536000, immutable'
         if etag in [tag.strip() for tag in self.headers.get('If-None-Match', '').split(',')]:
             self.send_response(HTTPStatus.NOT_MODIFIED)
@@ -172,14 +177,17 @@ def main(argv=None):
     parser.add_argument('--host', default=os.environ.get('STATISTICS_HOST', '127.0.0.1'), help='default 127.0.0.1 (STATISTICS_HOST); 0.0.0.0 to accept other machines')
     parser.add_argument('--port', type=int, default=int(os.environ.get('STATISTICS_PORT', '8788')), help='default 8788 (STATISTICS_PORT)')
     parser.add_argument('--allow-origin', default=os.environ.get('STATISTICS_ALLOW_ORIGIN', '*'), help='Access-Control-Allow-Origin (default *: the data is public)')
-    parser.add_argument('--statcan-dir', type=Path, default=Path(os.environ.get('STATCAN_PUBLIC_DIR', DATASETS['statcan'])))
-    parser.add_argument('--acs-dir', type=Path, default=Path(os.environ.get('ACS_PUBLIC_DIR', DATASETS['acs'])))
+    for name, folder in DATASETS.items():
+        parser.add_argument(f'--{name}-dir', type=Path, default=Path(os.environ.get(f'{name.upper()}_PUBLIC_DIR', folder)),
+                            help=f'published {name} files ({name.upper()}_PUBLIC_DIR)')
+    parser.add_argument('--status-file', type=Path, default=Path(os.environ.get('STATISTICS_STATUS_FILE', STATUS_FILE)),
+                        help='import status served at /status.json (STATISTICS_STATUS_FILE)')
     parser.add_argument('--verbose', action='store_true', help='log every request')
     args = parser.parse_args(argv)
 
-    datasets = {'statcan': args.statcan_dir, 'acs': args.acs_dir}
+    datasets = {name: getattr(args, f'{name}_dir') for name in DATASETS}
     try:
-        server = StatisticsServer((args.host, args.port), datasets, args.allow_origin, args.verbose)
+        server = StatisticsServer((args.host, args.port), datasets, args.allow_origin, args.verbose, args.status_file)
     except OSError as error:
         print(f'Port {args.port} is not available ({error.strerror or error}). An older statistics server is probably still running;'
               ' stop it, or choose another --port (and set VITE_STATISTICS_URL to match).', file=sys.stderr)

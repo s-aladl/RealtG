@@ -33,7 +33,7 @@ describe('ACS client', () => {
     const client = createAcsClient('/acs', (async () => json({ error: 'Not found.' }, 404)) as typeof fetch);
     expect(await client.area(MANIFEST, 'us-zcta-00501')).toBeNull();
     expect(await client.places(MANIFEST, '72')).toEqual([]);
-    await expect(client.manifest()).rejects.toThrow(/acs\/importer\.py update/);
+    await expect(client.manifest()).rejects.toThrow(/statistics-server\/update\.py acs/);
   });
 
   it('rejects files in another format', async () => {

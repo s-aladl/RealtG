@@ -1,5 +1,5 @@
 /**
- * Which ACS areas describe a U.S. location. The rules match `lookup` in statistics-server/acs/importer.py:
+ * Which ACS areas describe a U.S. location. The rules match `lookup` in statistics-server/sources/acs/importer.py:
  * - a 5-digit ZIP code is looked up as the ZIP Code Tabulation Area (ZCTA) with the same code;
  *   its published `parents` give the county holding most of its land, that county's metro or
  *   micro area, the state and the nation;
@@ -57,7 +57,8 @@ export function stateFipsOf(admin1Code: string | null): string | null {
 
 /** The type Census place names end with: "Austin city", "Kansas City city", "Hilo CDP". */
 const PLACE_TYPE = /\s+(city and borough|city|town|village|borough|CDP|municipality|plantation|township|zona urbana|comunidad|urban county|(unified|metropolitan|consolidated) government.*)$/i;
-const ABBREVIATIONS: [RegExp, string][] = [[/\bst\.?\s/g, 'saint '], [/\bste\.?\s/g, 'sainte '], [/\bft\.?\s/g, 'fort '], [/\bmt\.?\s/g, 'mount ']];
+/** St., Ste., Ft. and Mt. as words (as ABBREVIATIONS in statistics-server/shared/usgeo.py). */
+export const ABBREVIATIONS: [RegExp, string][] = [[/\bst\.?\s/g, 'saint '], [/\bste\.?\s/g, 'sainte '], [/\bft\.?\s/g, 'fort '], [/\bmt\.?\s/g, 'mount ']];
 
 /** Case, accents, punctuation and abbreviations do not matter: "St. Louis" = "Saint Louis". */
 export function cityKey(name: string): string {

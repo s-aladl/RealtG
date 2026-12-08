@@ -29,6 +29,9 @@
   --series-sold: #eb6834;
   --series-neutral: #6f788a;
   --series-estimate: #6250d6;
+  /* Third line of area comparisons (local area = asking blue, state = sold orange, country = aqua);
+     the three were checked together for colour-blind separation and contrast on both surfaces. */
+  --series-third: #009f80;
   --chart-grid: #e6e8ee;
 }
 
@@ -57,6 +60,7 @@
   --series-sold: #d95926;
   --series-neutral: #8891a3;
   --series-estimate: #9085e9;
+  --series-third: #00a888;
   --chart-grid: #262c38;
 }
 

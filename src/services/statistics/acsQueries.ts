@@ -12,6 +12,23 @@ import { createAcsClient } from '@/integrations/acs/client';
 
 const client = createAcsClient(statisticsDatasetUrl('acs'));
 
+const manifestQuery = { queryKey: ['acs', 'manifest'], queryFn: ({ signal }: { signal: AbortSignal }) => client.manifest(signal), staleTime: 5 * 60_000, retry: 1 };
+
+/** ACS areas by id (shares the cache with useUnitedStatesStatistics); areas without published statistics are left out. */
+export function useAcsAreasById(ids: string[]): CensusArea[] {
+  const manifest = useQuery(manifestQuery);
+  const version = manifest.data?.version;
+  const results = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['acs', version, 'area', id],
+      queryFn: ({ signal }: { signal: AbortSignal }) => client.area(manifest.data!, id, signal),
+      enabled: !!manifest.data,
+      staleTime: Infinity,
+    })),
+  });
+  return results.map((result) => result.data).filter((area): area is CensusArea => !!area);
+}
+
 export interface UnitedStatesStatistics {
   status: 'pending' | 'error' | 'success';
   error: unknown;
@@ -27,7 +44,7 @@ export interface UnitedStatesStatistics {
 export function useUnitedStatesStatistics({ postalCode, city, admin1Code }: AcsAreaQuery): UnitedStatesStatistics {
   const zip = zipOf(postalCode);
   const fips = stateFipsOf(admin1Code) ?? null;
-  const manifest = useQuery({ queryKey: ['acs', 'manifest'], queryFn: ({ signal }) => client.manifest(signal), staleTime: 5 * 60_000, retry: 1 });
+  const manifest = useQuery(manifestQuery);
   const version = manifest.data?.version;
   const area = (id: string) => ({
     queryKey: ['acs', version, 'area', id],

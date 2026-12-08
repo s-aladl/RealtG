@@ -25,11 +25,13 @@ Then in Chrome:
 
 You can pause, stop and resume a search. Results, saved searches and settings stay in your browser. No account is required. Address lookups use OpenStreetMap Nominatim; maps and area statistics load from external services.
 
-Listings show asking prices. Completed sales and valuation estimates are not available. Collection depends on the source sites' page layouts and may pause for verification.
+Listings show asking prices. Sale prices of individual homes and valuation estimates are not available. Collection depends on the source sites' page layouts and may pause for verification.
 
 ## Area statistics
 
-The **Market** tab shows data from Statistics Canada for Canadian locations and from the U.S. Census Bureau for US locations. That data comes from a separate server; see [statistics-server/README.md](statistics-server/README.md).
+The **Market** tab shows data from Statistics Canada and CMHC for Canadian locations. For US locations it shows Zillow Research home values, rents and forecasts and Redfin Data Center sale prices, asking prices and market activity (by ZIP code, city, county, metro area and state, with 1, 5 and 10-year appreciation, price to rent, rental yield and a comparison of your search's listings with these benchmarks), followed by U.S. Census Bureau survey data. These figures describe areas, not individual homes. They come from a separate server; see [statistics-server/README.md](statistics-server/README.md), which lists every source, what it provides and how often it updates.
+
+Housing market data: Zillow Research (zillow.com/research/data); Redfin Data Center (redfin.com/news/data-center), used for non-commercial purposes.
 
 This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.
 

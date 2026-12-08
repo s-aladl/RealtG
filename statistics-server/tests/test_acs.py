@@ -1,4 +1,4 @@
-"""Tests for acs/importer.py. Responses, labels and reference-file lines are copied from the real
+"""Tests for sources/acs/importer.py. Responses, labels and reference-file lines are copied from the real
 Census Data API and www2.census.gov files (2014 and 2024 ACS 5-year)."""
 import io
 import json
@@ -9,8 +9,8 @@ import zipfile
 from pathlib import Path
 from urllib.error import HTTPError
 
-from acs import importer as acs
-from acs.datasets import TABLES, Table, Variable
+from sources.acs import importer as acs
+from sources.acs.datasets import TABLES, Table, Variable
 
 KEY = 'test-key-0123456789'
 
@@ -303,7 +303,7 @@ class Export(unittest.TestCase):
 
 class Registry(unittest.TestCase):
     def test_every_metric_has_a_label_and_tables_are_unique(self):
-        from acs.datasets import METRICS
+        from sources.acs.datasets import METRICS
         groups = [t.group for t in TABLES]
         self.assertEqual(len(groups), len(set(groups)))
         for table in TABLES:

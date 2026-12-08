@@ -1,9 +1,10 @@
-"""Shared by statcan/importer.py and acs/importer.py: the SQLite `meta` table and the versioned static
+"""Shared by the importers (statcan, acs, zillow, redfin): the SQLite `meta` table and the versioned static
 JSON publish step. Standard library only.
 
 A publish writes every file into `v/<version>.partial/`, renames it to `v/<version>/`, and only
-then replaces `manifest.json`, so readers never see a half-written version. Older versions beyond
-`keep_versions` and leftovers of interrupted runs are removed afterwards.
+then replaces `manifest.json`, so readers never see a half-written version. Each version folder also
+holds a copy of its manifest, so an earlier version can be made current again (rollback). Older
+versions beyond `keep_versions` and leftovers of interrupted runs are removed afterwards.
 """
 from __future__ import annotations
 
@@ -84,10 +85,10 @@ class Release:
         final = self.out_dir / 'v' / self.version
         if final.exists():
             shutil.rmtree(final)
-        if self.staging.exists():
-            move_directory(self.staging, final)
-        else:
-            final.mkdir(parents=True)
+        self.staging.mkdir(parents=True, exist_ok=True)
+        # The version keeps its own manifest, so a rollback is a copy of v/<version>/manifest.json (deploy/remote.py).
+        write_json(self.staging / 'manifest.json', manifest)
+        move_directory(self.staging, final)
         temporary = self.out_dir / 'manifest.json.tmp'
         write_json(temporary, manifest)
         os.replace(temporary, self.out_dir / 'manifest.json')

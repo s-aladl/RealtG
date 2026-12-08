@@ -26,7 +26,9 @@ class ServeTest(unittest.TestCase):
         (acs / 'manifest.json').write_text(json.dumps({'version': '2', 'pad': 'x' * 4000}), encoding='utf-8')
         (acs / 'v' / '2' / 'geo' / 'us-state-48.json').write_text('{"id":"us-state-48"}', encoding='utf-8')
         (cls.folder / 'secret.json').write_text('{"secret":true}', encoding='utf-8')
-        cls.server = StatisticsServer(('127.0.0.1', 0), {'statcan': statcan, 'acs': acs, 'empty': cls.folder / 'missing'})
+        (cls.folder / 'status.json').write_text('{"sources":{"zillow":{"outcome":"unchanged"}}}', encoding='utf-8')
+        cls.server = StatisticsServer(('127.0.0.1', 0), {'statcan': statcan, 'acs': acs, 'empty': cls.folder / 'missing'},
+                                      status_file=cls.folder / 'status.json')
         cls.port = cls.server.server_address[1]
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 
@@ -69,6 +71,16 @@ class ServeTest(unittest.TestCase):
         response, body = self.request('/health')
         self.assertEqual(json.loads(body), {'service': 'propertyscout-statistics', 'datasets': {'statcan': '1', 'acs': '2', 'empty': None}})
         self.assertEqual(response.getheader('Cache-Control'), 'no-store')
+
+    def test_import_status(self):
+        response, body = self.request('/status.json')
+        self.assertEqual(json.loads(body), {'sources': {'zillow': {'outcome': 'unchanged'}}})
+        self.assertEqual(response.getheader('Cache-Control'), 'no-cache')
+        self.assertEqual(response.getheader('Access-Control-Allow-Origin'), '*')
+
+    def test_serves_every_dataset_of_the_catalog(self):
+        import serve
+        self.assertEqual(sorted(serve.DATASETS), ['acs', 'redfin', 'statcan', 'zillow'])
 
     def test_any_origin_may_read(self):
         response, _ = self.request('/acs/manifest.json', headers={'Origin': 'chrome-extension://abc'})

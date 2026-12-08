@@ -1,0 +1,53 @@
+# Makes an earlier version of a dataset live again on the statistics server (the versions kept on the
+# server; see statistics-server/README.md, "Hosting and deployment"). Uses the same secrets as statistics-data.yml.
+name: Statistics rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: Dataset
+        type: choice
+        options: [zillow, redfin, statcan, acs]
+      version:
+        description: Version to make live (empty: the newest one older than the live version)
+        default: ''
+
+concurrency:
+  group: statistics-data
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUBLIC_URL: ${{ vars.STATISTICS_PUBLIC_URL || 'https://192-18-158-93.sslip.io/statistics' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Roll back
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_LAYOUT: ${{ vars.DEPLOY_LAYOUT || 'static' }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DATASET: ${{ inputs.dataset }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ]; then echo "::error::Deployment secrets are not set"; exit 1; fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh="ssh -p $DEPLOY_PORT -o BatchMode=yes -o IdentitiesOnly=yes -i $HOME/.ssh/id_deploy"
+          $ssh "$DEPLOY_USER@$DEPLOY_HOST" python3 - --layout "$DEPLOY_LAYOUT" versions "$DEPLOY_PATH" "$DATASET" < statistics-server/deploy/remote.py
+          $ssh "$DEPLOY_USER@$DEPLOY_HOST" python3 - --layout "$DEPLOY_LAYOUT" rollback "$DEPLOY_PATH" "$DATASET" "$VERSION" < statistics-server/deploy/remote.py
+      - name: Check the live version
+        run: |
+          live="$(curl -fsS -H 'Cache-Control: no-cache' "$PUBLIC_URL/${{ inputs.dataset }}/manifest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+          python3 statistics-server/deploy/verify.py "$PUBLIC_URL" "${{ inputs.dataset }}" "$live"
