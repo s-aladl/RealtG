@@ -6,7 +6,7 @@ dataset from the new files instead of applying differences:
 1. **Check.** Each upstream file's fingerprint (ETag, else Last-Modified and size) is compared with the
    fingerprints recorded in the last published manifest (the local one, or the live one when
    `previous` names its URL). Unchanged files and an unchanged definition end the run: nothing is
-   downloaded or published.
+   downloaded or published. `check()` does only this step (`update.py --check`, the daily workflow check).
 2. **Stage.** Files are downloaded one at a time (streamed, size-limited, checked against
    Content-Length), parsed by the source module into a fresh SQLite staging database, and deleted.
    Missing values are skipped (never stored as zero); values outside a measure's possible range are
@@ -501,13 +501,47 @@ def load_previous(source, out_dir: Path, fetcher: Fetcher) -> dict | None:
     return manifest if isinstance(manifest, dict) and manifest.get('version') else None
 
 
+def source_fetcher(dataset: MarketDataset, previous=None, logger=log) -> Fetcher:
+    """Allowed: the source's own files, the Census reference files and, when `previous` is a URL, the live manifest."""
+    live = (str(previous).rstrip('/'),) if previous and str(previous).startswith(('https://', 'http://')) else ()
+    return Fetcher(dataset.allowed + REFERENCE_HOSTS + live, log=logger)
+
+
+def changes(dataset: MarketDataset, prior: dict | None, current: dict) -> list[str]:
+    """Why the published version is out of date, or [] when it is not: nothing is published yet, the
+    dataset's definition changed, or source files have new fingerprints (`current`: table → HEAD fingerprint)."""
+    if not prior:
+        return ['nothing published yet']
+    if prior.get('definition') != dataset.definition():
+        return ['its definition changed']
+    recorded = {d.get('table'): d.get('upstream') for d in prior.get('datasets', []) if isinstance(d, dict)}
+    files = [table for table, fingerprint in current.items() if not same_release(fingerprint, recorded.get(table))]
+    return [f'new source files: {", ".join(files)}'] if files else []
+
+
+def check(dataset: MarketDataset, *, data_dir: Path, out_dir: Path | None = None, previous=None, fetcher: Fetcher | None = None,
+          logger=log) -> dict:
+    """Whether a new import is needed, from HEAD requests only (nothing is downloaded): `changed` is True,
+    False, or None when the check itself failed (`error`)."""
+    fetcher = fetcher or source_fetcher(dataset, previous, logger)
+    result = {'dataset': dataset.name, 'checked': utc_now(), 'changed': None, 'reasons': [], 'version': None, 'error': None}
+    try:
+        prior = load_previous(previous, out_dir or data_dir / 'public', fetcher)
+        result['version'] = prior and prior['version']
+        result['reasons'] = changes(dataset, prior, {f.table: fetcher.head(f.url) for f in dataset.files})
+        result['changed'] = bool(result['reasons'])
+    except (FetchError, OSError, ValueError) as error:
+        result['error'] = f'{type(error).__name__}: {error}'
+    return result
+
+
 def update(dataset: MarketDataset, parse_all, *, data_dir: Path, out_dir: Path | None = None, previous=None, force=False,
            fetcher: Fetcher | None = None, reference_dir: Path | None = None, keep_work=False, now=None, logger=log) -> dict:
     """Checks, stages, validates and publishes one dataset. Returns a result for update.py's status file:
     outcome `unchanged`, `published` or `failed` (the previous release stays in place)."""
     out_dir = out_dir or data_dir / 'public'
     work = data_dir / 'work'
-    fetcher = fetcher or Fetcher(dataset.allowed + REFERENCE_HOSTS, log=logger)
+    fetcher = fetcher or source_fetcher(dataset, previous, logger)
     started = time.monotonic()
     result = {'dataset': dataset.name, 'checked': utc_now(), 'outcome': 'failed', 'version': None, 'previousVersion': None,
               'error': None, 'warnings': []}
@@ -515,13 +549,12 @@ def update(dataset: MarketDataset, parse_all, *, data_dir: Path, out_dir: Path |
     try:
         prior = load_previous(previous, out_dir, fetcher)
         result['previousVersion'] = prior and prior['version']
-        current = {f.table: fetcher.head(f.url) for f in dataset.files}
-        recorded = {d.get('table'): d.get('upstream') for d in (prior or {}).get('datasets', []) if isinstance(d, dict)}
-        if (not force and prior and prior.get('definition') == dataset.definition()
-                and all(same_release(current[t], recorded.get(t)) for t in current)):
+        reasons = changes(dataset, prior, {f.table: fetcher.head(f.url) for f in dataset.files})
+        if not force and not reasons:
             result.update(outcome='unchanged', version=prior['version'])
             logger(f'{dataset.name}: unchanged since version {prior["version"]}')
             return result
+        logger(f'{dataset.name}: importing ({"; ".join(reasons) or "forced"})')
         references = References.load(fetcher, reference_dir or data_dir.parent / 'reference')
         staging = Staging(work / f'{dataset.name}.sqlite')
         upstream: dict = {}

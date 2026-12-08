@@ -8,16 +8,16 @@ Python 3.10 or later, standard library only.
 
 | Source | What it provides | Areas | History | The source updates | We import |
 |---|---|---|---|---|---|
-| [Statistics Canada and CMHC](#statistics-canada-and-cmhc) | New-home price index, average and asking rents, vacancy rates, household incomes, owners' home values, assessment values, shelter costs, ownership, population, housing starts | Canada: provinces, metro areas, municipalities, census divisions, postal areas (FSA), census tracts, dissemination areas | Price index since 1981, starts since 1972, rents since 1987, census 2016 and 2021 | Table by table: monthly, quarterly, yearly or with each census | Daily; only changed tables are downloaded |
-| [U.S. Census Bureau ACS](#us-census-bureau-acs) | Home values, rents, vacancy, household incomes, owner costs, ownership, housing stock, population: survey estimates with margins of error | U.S.: ZIP code areas, cities and towns, counties, metro areas, states, nation | Three 5-year periods: 2010–2014, 2015–2019, 2020–2024 | Once a year, in December | Monthly; only changed periods are downloaded |
-| [Zillow Research](#zillow-research) | Typical home value (an estimate), typical asking rent, home value forecast | U.S.: ZIP codes, cities, counties, metro areas, states, nation | Values since 2000, rents since 2015 | Monthly, around the 16th | Daily from the 8th to the 25th and on the 1st (GitHub Actions); rebuilt only when a file changed |
+| [Statistics Canada and CMHC](#statistics-canada-and-cmhc) | New-home price index, average and asking rents, vacancy rates, household incomes, owners' home values, assessment values, shelter costs, ownership, population, housing starts | Canada: provinces, metro areas, municipalities, census divisions, postal areas (FSA), census tracts, dissemination areas | Price index since 1981, starts since 1972, rents since 1987, census 2016 and 2021 | Table by table: monthly, quarterly, yearly or with each census | Only when a table is re-released (checked daily); only those tables are downloaded |
+| [U.S. Census Bureau ACS](#us-census-bureau-acs) | Home values, rents, vacancy, household incomes, owner costs, ownership, housing stock, population: survey estimates with margins of error | U.S.: ZIP code areas, cities and towns, counties, metro areas, states, nation | Three 5-year periods: 2010–2014, 2015–2019, 2020–2024 | Once a year, in December | Only when a period is new or republished (checked daily); only those periods are downloaded |
+| [Zillow Research](#zillow-research) | Typical home value (an estimate), typical asking rent, home value forecast | U.S.: ZIP codes, cities, counties, metro areas, states, nation | Values since 2000, rents since 2015 | Monthly, around the 16th | Only when its files change (checked daily); then rebuilt in full |
 | [Redfin Data Center](#redfin-data-center) | Sale and asking prices, price per sq ft, days on market, sale-to-list ratio, homes sold, new listings, homes for sale, months of supply, price drops | U.S.: ZIP codes, cities, counties, metro areas, states, nation | Since 2012 | Monthly, in the second week | Same as Zillow |
 
 Not imported:
 - CREA's MLS® Home Price Index and the Teranet–National Bank index: their terms do not allow republishing.
 - HUD's Small Area Fair Market Rents: deferred, because the download site blocks scripts and the API needs a token.
 
-The same schedule is recorded in [catalog.py](catalog.py), which `update.py` and `serve.py` read.
+The daily check is the **Statistics data** workflow (see *Hosting and deployment*); it downloads no data, and only a source with something new is imported. Each source's schedule and check are also recorded in [catalog.py](catalog.py), which `update.py` and `serve.py` read.
 
 ## Folder layout
 
@@ -26,7 +26,7 @@ statistics-server/
   README.md         this file
   serve.py          HTTP server for the published files (port 8788)
   update.py         runs imports by name and records each outcome in data/status.json
-  catalog.py        the datasets: importer, release schedule, where each one runs
+  catalog.py        the datasets: importer, release schedule and how it is checked
   sources/          one folder per source, each with
     statcan/          datasets.py   what is imported (tables, files, measures)
     acs/              importer.py   download, check, store and publish
@@ -37,7 +37,8 @@ statistics-server/
     usgeo.py          U.S. geography: state codes, Census reference files, county and city names
     fetch.py          Zillow and Redfin downloads: change checks, retries, size checks
     markets.py        Zillow and Redfin: staging, validation, publishing
-  deploy/           GitHub Actions deployment: deploy.sh, remote.py (runs on the server), verify.py, summary.py
+  deploy/           GitHub Actions deployment: deploy.sh, state.sh (the Statistics Canada and ACS databases),
+                    remote.py (runs on the server), verify.py, summary.py
   tests/            one test file per source and per shared module; fixtures are excerpts of real files
   .env.example      the Census API key for the ACS import (copy to .env, which git ignores)
   data/             git ignores it: databases, published files, status.json
@@ -49,8 +50,9 @@ From the repository root:
 
 ```powershell
 python statistics-server/serve.py                    # http://127.0.0.1:8788 (also: npm run stats)
-python statistics-server/update.py                   # import Zillow and Redfin
-python statistics-server/update.py statcan acs       # import Statistics Canada and the ACS
+python statistics-server/update.py --check           # which sources released new data (imports nothing)
+python statistics-server/update.py zillow redfin     # import Zillow and Redfin
+python statistics-server/update.py statcan acs       # import Statistics Canada and the ACS (their databases must be in data/)
 python statistics-server/update.py redfin --force    # rebuild even if nothing changed
 ```
 
@@ -69,12 +71,13 @@ The extension uses the hosted server by default. To use a local one, set `VITE_S
 
 ## How every import works
 
+- **Only when the source releases.** `update.py --check` asks each source whether it released anything since the last import, without downloading data: Zillow and Redfin by their files' fingerprints (ETag, else date and size) against the live manifests; Statistics Canada by every table's release time (one request) and the ACS by the Census Bureau's catalogue dates, against the `releases` the last import recorded in `status.json`. The daily workflow imports only the sources it reports.
 - **Polite downloads.** One request at a time, with retries after timeouts, dropped connections and HTTP 429/5xx, and a size limit.
 - **Only published values.** Missing values stay `null` (with the agency's status where it has one), never 0. Nothing is converted, inflation-adjusted, seasonally adjusted or filled in.
 - **Versions.** An import writes a complete new version to `v/<version>/`, then replaces `manifest.json`. Clients read the manifest first, so they never see a half-written version. Old versions are kept for clients still reading them and for rollbacks: three for Statistics Canada, two for the others.
 - **No change, no new version.** Unchanged data writes nothing.
 - **Failures keep what is published.** A failed download, format change or validation leaves the live version as it was.
-- **Status.** `update.py` runs each dataset on its own (one failing does not stop the others) and writes `data/status.json`: per dataset the outcome, version, error, warnings, coverage, sizes and last success. It is served at `/status.json`.
+- **Status.** `update.py` runs each dataset on its own (one failing does not stop the others) and writes `data/status.json`: per dataset the outcome, version, error, warnings, coverage, sizes, the releases a Statistics Canada or ACS database holds, and the last success. It is served at `/status.json`. A Statistics Canada or ACS run in which some tables fail still publishes the others, and the failed ones are retried on the next day.
 
 ## Statistics Canada and CMHC
 
@@ -96,7 +99,7 @@ The extension uses the hosted server by default. To use a local one, set `VITE_S
 | Population | 98-10-0003, -0014, -0015, -0019 Census counts | population, dwellings, land area, and the area hierarchy | metro areas down to dissemination areas, postal areas | census |
 | Construction | 34-10-0154 CMHC housing activity | starts, under construction, completions by dwelling type | metro areas | monthly since 1972 |
 
-- **Updates.** One request returns every table's release time. A table is downloaded only when it was re-released, its definition in `datasets.py` changed, or its last attempt failed. Its changes are applied in one transaction: new values added, revisions updated, withdrawn values removed.
+- **Updates.** One request returns every table's release time. A table is downloaded only when it was re-released, its definition in `datasets.py` changed, or its last attempt failed. Its changes are applied in one transaction: new values added, revisions updated, withdrawn values removed. The daily check applies the same rules to the release times recorded in `status.json`, so the database is fetched only when a table changed.
 - **Areas.** Ids come from Statistics Canada's DGUIDs: `ca-pr-35`, `ca-cd-3539`, `ca-csd-3539036`, `ca-cma-555`, `ca-ct-5550001.00`, `ca-da-35390001`, `ca-fsa-N6A`. The boundary year is kept as `vintage`.
 - **Matching a location.** A postal code's first three characters are its FSA, which is exact. A city and province match a municipality by name, which leads to its census division, metro area and province (`src/domain/statcan/areas.ts`). Tracts and dissemination areas can't be found from an address: the postal-code file is licensed, and the free area files sit behind a browser check.
 - **One series per measure.** CMHC rents and vacancy rates use CMHC's broadest universe: rows and apartments in structures of three units or more. Where tables overlap for an area, `defer_to` in `datasets.py` picks the one that is published.
@@ -128,11 +131,11 @@ python statistics-server/sources/statcan/importer.py lookup "N6A 1J3" --city Lon
 | Property | B25024, B25034, B25035, B25018 | homes by units in structure and year built; median year built; median rooms |
 | Population | B01003, B01002, B11001 | population, median age, households |
 
-- **API key.** Set `CENSUS_API_KEY` in the environment or in `statistics-server/.env` (see `.env.example`; get a key at [api.census.gov](https://api.census.gov/data/key_signup.html)). Only the importer uses it. It never appears in code, logs, databases or published files.
+- **API key.** Set `CENSUS_API_KEY` in the environment or in `statistics-server/.env` (see `.env.example`; get a key at [api.census.gov](https://api.census.gov/data/key_signup.html)); in GitHub Actions it is a repository secret. Only the importer uses it. It never appears in code, logs, databases or published files.
 - **Terms.** Requests go one at a time, with a 1-second pause. The app shows the required notice: *"This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau."*
 - **Periods.** The newest release plus the two before it that do not overlap, five years apart. Dollar figures are in each period's own dollars.
 - **Margins of error.** Every value keeps its published 90% margin of error. Special values become `null` with status `n` (too few samples) or `x` (not applicable). Open-ended medians keep their bound, marked `+` or `-`.
-- **Updates.** One period and area level is downloaded again only when the Census catalogue date changes, the table definitions change, or the last attempt failed.
+- **Updates.** One period and area level is downloaded again only when the Census catalogue date changes, the table definitions change, or the last attempt failed. The daily check reads the catalogue dates (no key needed) and compares them with the periods recorded in `status.json`. When December's release adds a newer period, the three periods move on five years, so that import downloads all three.
 - **Areas.** `us-nation`, `us-state-`, `us-cbsa-` (metro areas), `us-county-`, `us-place-` (cities and towns) and `us-zcta-` (ZIP code areas). A ZIP code area belongs to the county holding most of its land, and counties belong to metro areas, both from Census files. Tracts are not imported.
 - **Matching a location.** ZIP code → ZIP code area → its county, metro area, state and nation. The city name → the place of that name in the state (`src/domain/acs/areas.ts`).
 - **Variables are matched by label,** because codes change between years. A label that matches nothing, or more than one variable, skips that table for that year.
@@ -242,7 +245,7 @@ This is the only contract between the server and the extension. The response typ
 
 ## Hosting and deployment
 
-Only the published folders need to be public; the databases stay where the imports run. Build the extension with `VITE_STATISTICS_URL=<public URL>`. There are two ways to serve them, and deployment supports both (`DEPLOY_LAYOUT`):
+Only the published folders need to be public. The Statistics Canada and ACS databases are kept on the server too, in a private folder (`DEPLOY_STATE`), and copied to GitHub Actions only for an import. Build the extension with `VITE_STATISTICS_URL=<public URL>`. There are two ways to serve them, and deployment supports both (`DEPLOY_LAYOUT`):
 
 | Layout | The server folder (`DEPLOY_PATH`) | Served by |
 |---|---|---|
@@ -253,13 +256,15 @@ Either way new files are picked up as they appear: a deployment never restarts o
 
 | Workflow | When | What |
 |---|---|---|
-| `.github/workflows/statistics-data.yml` | daily at 15:17 UTC from the 8th to the 25th and on the 1st, or by hand | tests, then imports Zillow and Redfin, deploys what was published and writes a job summary |
+| `.github/workflows/statistics-data.yml` | daily at 18:17 UTC, or by hand | `check`: asks every source whether it released new data (`update.py --check`; no data downloaded, no connection to the server). `update`, only for the sources with something new: tests, import, validation, deployment and a job summary |
 | `.github/workflows/statistics-rollback.yml` | by hand | makes an earlier kept version live again |
 | `.github/workflows/tests.yml` | every push to `main` and every pull request | all extension and server tests |
 
 Data jobs share one concurrency group, so two deployments never overlap. Nothing is installed on the runner, and no data is committed to the repository.
 
-**Secrets** (repository settings). Until `DEPLOY_HOST` is set, scheduled runs stop after the tests.
+A run started by hand checks too, so it imports nothing new unless **force** is ticked (which also makes Statistics Canada and the ACS download everything again).
+
+**Secrets** (repository settings). Until `DEPLOY_HOST` is set, scheduled runs stop after the tests, and Statistics Canada and the ACS are never imported (their databases are on the server).
 
 | Name | Value |
 |---|---|
@@ -269,20 +274,19 @@ Data jobs share one concurrency group, so two deployments never overlap. Nothing
 | `DEPLOY_SSH_KEY` | a private key (ed25519) whose public key is in that user's `~/.ssh/authorized_keys` |
 | `DEPLOY_KNOWN_HOSTS` | the server's host key line, from `ssh-keyscan -t ed25519 <host>` |
 | `DEPLOY_PORT` | optional; SSH port (default 22) |
+| `CENSUS_API_KEY` | the ACS import's Census API key (the daily check needs none) |
 | `STATISTICS_PUBLIC_URL` | optional variable (not a secret): public base URL (default `https://192-18-158-93.sslip.io/statistics`) |
 | `DEPLOY_LAYOUT` | optional variable (not a secret): `static` (default) or `data` |
+| `DEPLOY_STATE` | optional variable (not a secret): the databases' folder on the server, relative to `DEPLOY_USER`'s home or absolute (default `state`) |
 
-**Server set-up (once).** The server needs Python 3.10 or later, `rsync`, and SSH access for `DEPLOY_USER`, who must be able to write to `DEPLOY_PATH`.
+**Server set-up (once).** The server needs Python 3.10 or later, `rsync`, and SSH access for `DEPLOY_USER`, who must be able to write to `DEPLOY_PATH` and `DEPLOY_STATE`. Put the Statistics Canada and ACS databases in `DEPLOY_STATE` once, as `statcan/statcan.sqlite` and `acs/acs.sqlite`, copied from where they were built, together with the versions published from them; from then on the workflow keeps them. To build one from nothing, run its importer (`sources/<source>/importer.py update`) where the database should be, since `update.py` never starts an empty one.
 
-- **`static`:** nothing else. Statistics Canada and ACS are imported where their databases are; deploy their new versions with `DEPLOY_LAYOUT=static deploy/deploy.sh statcan acs` (from Linux, macOS or WSL, which have `rsync`).
-- **`data`:** put a copy of this folder, without `data/`, on the server and run `serve.py` from it. Run the Statistics Canada and ACS imports there from cron, since their databases live there. For example:
-  ```cron
-  30 10 * * *  cd /opt/propertyscout && python3 statistics-server/update.py statcan >> /var/log/statcan-import.log 2>&1
-  0 11 2 * *   cd /opt/propertyscout && python3 statistics-server/update.py acs >> /var/log/acs-import.log 2>&1
-  ```
-  Cron entries that call `statistics-server/statcan/importer.py` or `statistics-server/acs/importer.py` must change to the paths above, because the importers moved to `sources/`.
+- **`static`:** nothing else. `DEPLOY_STATE` must not be inside `DEPLOY_PATH`, which is public.
+- **`data`:** put a copy of this folder, without `data/`, on the server, run `serve.py` from it, and set `DEPLOY_STATE` to its `data` folder (the databases are `data/<source>/<source>.sqlite` there). Do not run the importers from cron as well: two writers would diverge.
 
 **Deployment.** `deploy/deploy.sh` uploads a new version next to the live one with `rsync --link-dest`, so unchanged files are hard links. `remote.py activate` then swaps `manifest.json` atomically under a lock. `verify.py` reads the result through the public URL; if that fails, the previous version goes live again. An interrupted upload leaves only a `.partial` folder, which the next deployment removes.
+
+For Statistics Canada and the ACS, `deploy/state.sh fetch` copies the database and the live manifest to the runner before the import (so finding nothing new publishes nothing), and `state.sh save` copies the database back once the new versions are live, keeping the one it replaces as `<source>.sqlite.previous`. The status file is published last. A failure before then leaves the server's databases and status as they were, so the next day's check tries again.
 
 **Rollback.** Run the **Statistics rollback** workflow with a dataset (and optionally a version). On the server: `python3 remote.py [--layout data] rollback <server folder> <dataset> [version]`.
 
@@ -292,14 +296,15 @@ Measured on the releases live on 7 December 2026:
 
 | | Statistics Canada | ACS | Zillow | Redfin |
 |---|---|---|---|---|
-| Download per import | only changed tables | only changed periods | 249 MB | 5.7 GB |
-| Database | 228 MB (kept) | 2.7 GB (kept) | 480 MB (temporary) | over 3.1 GB (temporary) |
+| Daily check | one 5 MB table list | a few catalogue requests | HEAD requests | HEAD requests |
+| Download per import | only re-released tables | only new or republished periods | 249 MB | 5.7 GB |
+| Database | 228 MB (kept on the server) | 2.7 GB (kept on the server) | 480 MB (temporary) | over 3.1 GB (temporary) |
 | Published version | 88 MB, 13,826 files | 966 MB, 70,822 files | 117 MB, 58,141 files | 681 MB, 68,659 files |
 | Versions kept | 3 | 2 | 2 | 2 |
 | Values | | | 13.4 million | 105.7 million |
 | Full import | | | under 3 minutes | 23 minutes |
 
-Small files take more room on disk than their size: with 4 KB blocks, the kept versions take about 360 MB (Statistics Canada), 2.2 GB (ACS), 470 MB (Zillow) and 1.7 GB (Redfin). On the server, plan for about 5 GB of published files, plus the two databases where the Statistics Canada and ACS imports run. A Redfin import needs about 6 GB of free space on the machine running it.
+Small files take more room on disk than their size: with 4 KB blocks, the kept versions take about 360 MB (Statistics Canada), 2.2 GB (ACS), 470 MB (Zillow) and 1.7 GB (Redfin). On the server, plan for about 5 GB of published files, plus the Statistics Canada and ACS databases: about 3 GB, and up to twice that with the previous copies `state.sh` keeps. An ACS import copies its database to the runner and back: up to 2.7 GB each way, compressed in transit, and only the changed parts on the way back. A Redfin import needs about 6 GB of free space on the machine running it.
 
 ## Tests
 

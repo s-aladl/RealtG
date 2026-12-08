@@ -15,16 +15,16 @@ DATA_DIR = Path(__file__).resolve().parent / 'data'
 class Dataset:
     name: str
     title: str
-    #: Importer module; `markets` importers expose DATASET and parse_all, the others a `main(argv)` CLI.
+    #: Importer module; `markets` importers expose DATASET and parse_all, the `incremental` ones a
+    #: `main(argv)` CLI plus `changes(recorded)` and `recorded_releases()` for `update.py --check`.
     module: str
+    #: `markets`: rebuilt from the source's full files, no state kept. `incremental`: keeps a SQLite
+    #: database, which the workflow fetches from the server before an import and saves back after it.
     kind: str
-    #: When the source publishes, which the GitHub Actions schedule follows (.github/workflows/statistics-data.yml).
+    #: When the source publishes and how the daily check (update.py --check) notices it.
     releases: str
-    #: Environment variables an import needs.
+    #: Environment variables an import needs (the check needs none).
     requires: tuple[str, ...] = ()
-    #: Imported by GitHub Actions (stateless, rebuilt from the source's full files); the others keep an
-    #: incremental SQLite database and run where that database lives (see README.md).
-    ci: bool = False
 
     @property
     def public_dir(self) -> Path:
@@ -33,14 +33,14 @@ class Dataset:
 
 DATASETS: dict[str, Dataset] = {d.name: d for d in (
     Dataset('statcan', 'Statistics Canada (and CMHC) housing tables', 'sources.statcan.importer', 'incremental',
-            'Table by table, on weekdays; the importer asks the Web Data Service which tables changed.'),
+            "Table by table, on weekdays at 8:30 Eastern; the check reads every table's release time (one request)."),
     Dataset('acs', 'U.S. Census Bureau American Community Survey 5-year estimates', 'sources.acs.importer', 'incremental',
-            'Once a year, in December.', requires=('CENSUS_API_KEY',)),
+            "Once a year, in December; the check reads the Census Bureau's catalogue dates.", requires=('CENSUS_API_KEY',)),
     Dataset('zillow', 'Zillow Research home values, rents and forecasts', 'sources.zillow.importer', 'markets',
-            'Monthly, around the 16th.', ci=True),
+            'Monthly, around the 16th, all files at once; the check compares their fingerprints.'),
     Dataset('redfin', 'Redfin Data Center housing market and price drops', 'sources.redfin.importer', 'markets',
-            'Monthly, in the second week.', ci=True),
+            'Monthly, in the second week, all files at once; the check compares their fingerprints.'),
 )}
 
-#: Imported by `python statistics-server/update.py` when no dataset is named.
-DEFAULT = tuple(name for name, dataset in DATASETS.items() if dataset.ci)
+#: Checked and imported by `python statistics-server/update.py` when no dataset is named.
+DEFAULT = tuple(DATASETS)

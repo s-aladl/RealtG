@@ -262,12 +262,32 @@ class UpdateTest(unittest.TestCase):
         manifest = (self.root / 'zillow/public/manifest.json').read_text(encoding='utf-8')
         self.web.files[live + '/manifest.json'] = manifest
         other = Path(tempfile.mkdtemp())
-        dataset = subset(ZILLOW, TABLES, allowed=ZILLOW.allowed + ('https://statistics.example/',))
-        result = run(dataset, zillow.parse_all, self.web, other, previous=live, now=moment(8))
+        # The source's own allowed hosts: the live manifest's URL is allowed by the import itself.
+        result = run(DATASET, zillow.parse_all, self.web, other, previous=live, now=moment(8))
         self.assertEqual(result['outcome'], 'unchanged')
+        self.assertIn(live, markets.source_fetcher(ZILLOW, live).allowed)
+        self.assertNotIn(live, markets.source_fetcher(ZILLOW, None).allowed)
         # Nothing published there yet: a fresh build.
         self.web.files.pop(live + '/manifest.json')
-        self.assertEqual(run(dataset, zillow.parse_all, self.web, other, previous=live, now=moment(8))['outcome'], 'published')
+        self.assertEqual(run(DATASET, zillow.parse_all, self.web, other, previous=live, now=moment(8))['outcome'], 'published')
+
+    def test_check_reports_changes_with_head_requests_only(self):
+        def check(dataset=DATASET):
+            return markets.check(dataset, data_dir=self.root / 'zillow', fetcher=fetcher(self.web, dataset))
+        self.assertEqual((check()['changed'], check()['reasons']), (True, ['nothing published yet']))
+        self.update()
+        self.web.requests.clear()
+        self.assertEqual({k: check()[k] for k in ('changed', 'reasons', 'version', 'error')},
+                         {'changed': False, 'reasons': [], 'version': '20261207T120000Z', 'error': None})
+        self.web.etags[URL['zori/zip']] = '"new-release"'
+        self.assertEqual(check()['reasons'], ['new source files: zori/zip'])
+        self.assertEqual({method for method, _ in self.web.requests}, {'HEAD'})  # nothing was downloaded
+        bumped = subset(ZILLOW, TABLES, parser_version=ZILLOW.parser_version + 1)
+        self.assertEqual(check(bumped)['reasons'], ['its definition changed'])
+        self.web.failures[URL['zhvi/state']] = [unavailable] * 4
+        failed = check()
+        self.assertIsNone(failed['changed'])
+        self.assertIn('HTTP 503', failed['error'])
 
     def test_a_changed_file_or_definition_rebuilds(self):
         self.update()

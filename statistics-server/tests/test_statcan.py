@@ -281,6 +281,30 @@ class UpdateTests(Database):
         self.assertIsNone(self.db.execute('SELECT 1 FROM datasets WHERE product_id = 34100127').fetchone())
         self.assertGreater(int(publishing.get_meta(self.db, 'data_version')), int(version))
 
+    def test_the_daily_check_follows_the_same_rules_without_the_database(self):
+        def changes(recorded, specs=(NHPI, DA_TABLE)):
+            return sc.changes(recorded, self.wds, list(specs))
+        self.assertEqual(changes(None), ['no import recorded yet'])
+        self.run_update()
+        recorded = sc.releases(self.db)
+        self.assertEqual(recorded, {'18100205': ['2026-11-18T08:30', sc.definition_hash(NHPI)],
+                                    '98100015': ['2022-02-09T08:30', sc.definition_hash(DA_TABLE)]})
+        self.fake.requests.clear()
+        self.assertEqual(changes(recorded), [])
+        self.assertEqual(self.fake.requests, [f'{sc.WDS}/getAllCubesListLite'])  # one request, nothing downloaded
+        self.fake.releases[18100205] = '2026-12-17T08:30'
+        self.assertEqual(changes(recorded), ['released (or not imported yet): 18-10-0205-01'])
+        self.assertEqual(changes(recorded, [NHPI]), ['released (or not imported yet): 18-10-0205-01', 'no longer imported: 98-10-0015-01'])
+        self.fake.releases[18100205] = '2026-11-18T08:30'
+        with patch.object(sc, 'PARSER_VERSION', sc.PARSER_VERSION + 1):
+            self.assertEqual(changes(recorded), ['definition changed: 18-10-0205-01, 98-10-0015-01'])
+        # A table that failed is left out of the recorded releases, so the next check reports it again.
+        self.fake.releases[18100205] = '2026-12-17T08:30'
+        self.fake.failures['https://www150.statcan.gc.ca/n1/tbl/csv/18100205-eng.zip'] = [404]
+        self.run_update()
+        self.assertNotIn('18100205', sc.releases(self.db))
+        self.assertEqual(changes(sc.releases(self.db)), ['released (or not imported yet): 18-10-0205-01'])
+
     def test_tables_wds_does_not_know_are_reported(self):
         del self.fake.releases[98100015]
         self.assertEqual(self.run_update()[98100015], 'failed')

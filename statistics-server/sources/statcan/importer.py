@@ -452,6 +452,44 @@ def update(db, wds: Wds, specs, work_dir: Path, force=False, pause=1.0, now=utc_
     return results
 
 
+def releases(db) -> dict:
+    """What the database holds, recorded in update.py's status file after every run: {product id:
+    [release time, definition]} of each table imported without error. A failed table is left out, so
+    the next check reports it again."""
+    return {str(pid): [release, definition] for pid, release, definition in db.execute(
+        'SELECT product_id, release_time, definition FROM datasets WHERE error IS NULL AND release_time IS NOT NULL ORDER BY product_id')}
+
+
+def recorded_releases(data_dir: Path = DATA_DIR) -> dict | None:
+    path = data_dir / 'statcan.sqlite'
+    if not path.exists():
+        return None
+    db = sqlite3.connect(path)
+    try:
+        return releases(db)
+    finally:
+        db.close()
+
+
+def changes(recorded: dict | None, wds: Wds | None = None, specs=DATASETS) -> list[str]:
+    """Why an import is needed ([] when it is not), from one request (every table's release time) and
+    the releases the last import recorded: the same rules as update(), without the database."""
+    if not recorded:
+        return ['no import recorded yet']
+    metadata = (wds or Wds()).cube_metadata([spec.product_id for spec in specs])
+    released, redefined = [], []
+    for spec in specs:
+        before = recorded.get(str(spec.product_id))
+        if not before or before[0] != (metadata.get(spec.product_id) or {}).get('releaseTime'):
+            released.append(table_number(spec.product_id))
+        elif before[1] != definition_hash(spec):
+            redefined.append(table_number(spec.product_id))
+    retired = [table_number(int(pid)) for pid in sorted(set(recorded) - {str(spec.product_id) for spec in specs})]
+    reasons = [f'{label}: {", ".join(tables)}' for label, tables in (
+        ('released (or not imported yet)', released), ('definition changed', redefined), ('no longer imported', retired)) if tables]
+    return reasons
+
+
 def table_frequency(metadata_text):
     if not metadata_text:
         return None

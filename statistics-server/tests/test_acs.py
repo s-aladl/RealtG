@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 from urllib.error import HTTPError
 
 from sources.acs import importer as acs
@@ -245,6 +246,38 @@ class Storage(unittest.TestCase):
         self.assertEqual(results[0][3]['inserted'], 0)
         self.assertNotEqual(acs.get_meta(self.db, 'data_version'), version)
         self.assertEqual(self.db.execute("SELECT count(*) FROM observations").fetchone()[0], 4)
+
+    def test_recorded_releases_are_periods_complete_at_every_level(self):
+        rows = [(2024, level, 'def', 'm24', None) for level in acs.LEVELS]
+        rows += [(2019, level, 'def', 'm19', None) for level in list(acs.LEVELS)[1:]]  # one level never imported
+        rows += [(2014, level, 'def', 'm14', 'HTTP 503' if level == 'state' else None) for level in acs.LEVELS]  # one failed
+        with self.db:
+            self.db.executemany('INSERT INTO imports (year, level, definition, modified, error) VALUES (?, ?, ?, ?, ?)', rows)
+        self.assertEqual(acs.releases(self.db), {'2024': ['m24', 'def']})
+
+    def test_the_daily_check_compares_catalogue_dates_with_the_recorded_releases(self):
+        datasets = sorted({table.dataset for table in TABLES})
+
+        class Catalogue:  # the Census Bureau's dataset catalogue (no key)
+            dates = {2014: 'a', 2019: 'b', 2024: 'c'}
+
+            def dataset_modified(self, year, dataset):
+                return f'{self.dates[year]}-{dataset}' if year in self.dates else None
+        catalogue = Catalogue()
+
+        def marker(year):
+            return ['|'.join(f'{catalogue.dates[year]}-{dataset}' for dataset in datasets), acs.definition_hash()]
+        recorded = {str(year): marker(year) for year in (2014, 2019, 2024)}
+        self.assertEqual(acs.changes(None, catalogue), ['no import recorded yet'])
+        with mock.patch.object(acs, 'latest_year', lambda api: 2024):
+            self.assertEqual(acs.changes(recorded, catalogue), [])
+            catalogue.dates[2024] = 'revised'
+            self.assertEqual(acs.changes(recorded, catalogue), [f'2024: republished ({marker(2024)[0]})'])
+            catalogue.dates[2024] = 'c'
+            self.assertEqual(acs.changes({**recorded, '2024': [marker(2024)[0], 'older']}, catalogue), ['2024: definition changed'])
+        catalogue.dates.update({2015: 'e', 2020: 'f', 2025: 'g'})
+        with mock.patch.object(acs, 'latest_year', lambda api: 2025):  # December's release: three new 5-year periods
+            self.assertEqual(acs.changes(recorded, catalogue), [f'{year}: new period (or not imported yet)' for year in (2015, 2020, 2025)])
 
     def test_a_failed_period_is_recorded_and_retried(self):
         client, _ = api([('acs/acs5.json', lambda url: HTTPError(url, 503, 'down', {}, io.BytesIO(b'')))])

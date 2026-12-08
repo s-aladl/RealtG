@@ -478,6 +478,52 @@ def update(db, api: CensusApi, years, levels, force=False, now=utc_now):
     return results
 
 
+def releases(db, levels=LEVELS) -> dict:
+    """What the database holds, recorded in update.py's status file after every run: {year: [modified,
+    definition]} of each period whose every level was imported without error, from the same release.
+    A period with a failed level is left out, so the next check reports it again."""
+    periods: dict = {}
+    for year, level, definition, modified, error in db.execute('SELECT year, level, definition, modified, error FROM imports'):
+        periods.setdefault(year, []).append((level, definition, modified, error))
+    out = {}
+    for year, rows in sorted(periods.items()):
+        markers = {(modified, definition) for _, definition, modified, _ in rows}
+        if {level for level, _, _, error in rows if not error} >= set(levels) and len(markers) == 1:
+            out[str(year)] = list(markers.pop())
+    return out
+
+
+def recorded_releases(data_dir: Path = DATA_DIR) -> dict | None:
+    path = data_dir / 'acs.sqlite'
+    if not path.exists():
+        return None
+    db = sqlite3.connect(path)
+    try:
+        return releases(db)
+    finally:
+        db.close()
+
+
+def changes(recorded: dict | None, api: CensusApi | None = None) -> list[str]:
+    """Why an import is needed ([] when it is not), from the Census Bureau's catalogue dates (no API key
+    needed) and the releases the last import recorded: the same rules as update(), without the database."""
+    if not recorded:
+        return ['no import recorded yet']
+    api = api or CensusApi(None)
+    datasets = sorted({table.dataset for table in TABLES})
+    reasons = []
+    for year in default_years(latest_year(api)):
+        modified = '|'.join(str(api.dataset_modified(year, dataset)) for dataset in datasets)
+        before = recorded.get(str(year))
+        if not before:
+            reasons.append(f'{year}: new period (or not imported yet)')
+        elif before[0] != modified:
+            reasons.append(f'{year}: republished ({modified})')
+        elif before[1] != definition_hash():
+            reasons.append(f'{year}: definition changed')
+    return reasons
+
+
 # ---------------------------------------------------------------- Area hierarchy
 
 def store_hierarchy(db, zctas, cbsas):

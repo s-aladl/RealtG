@@ -10,7 +10,7 @@ on:
         type: choice
         options: [zillow, redfin, statcan, acs]
       version:
-        description: Version to make live (empty: the newest one older than the live version)
+        description: 'Version to make live (empty: the newest one older than the live version)'
         default: ''
 
 concurrency:

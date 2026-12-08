@@ -64,9 +64,11 @@ def dropped(url):
     return URLError(ConnectionResetError('connection reset'))
 
 
-def fetcher(web: FakeWeb, dataset, sleeps=None) -> Fetcher:
-    from shared.markets import REFERENCE_HOSTS
-    return Fetcher(dataset.allowed + REFERENCE_HOSTS, opener=web, sleep=(sleeps.append if sleeps is not None else lambda s: None), pause=0)
+def fetcher(web: FakeWeb, dataset, sleeps=None, previous=None) -> Fetcher:
+    """The hosts shared.markets.source_fetcher allows (so tests catch a host it forgets), over `web`."""
+    from shared.markets import source_fetcher
+    allowed = source_fetcher(dataset, previous).allowed
+    return Fetcher(allowed, opener=web, sleep=(sleeps.append if sleeps is not None else lambda s: None), pause=0)
 
 
 def subset(dataset, tables, **changes):
@@ -81,7 +83,7 @@ def moment(day=7, hour=12):
 
 def run(dataset, parse_all, web, root, *, now=None, previous=None, force=False, keep_work=False):
     messages = []
-    result = update(dataset, parse_all, data_dir=root / dataset.name, previous=previous, force=force, fetcher=fetcher(web, dataset),
+    result = update(dataset, parse_all, data_dir=root / dataset.name, previous=previous, force=force, fetcher=fetcher(web, dataset, previous=previous),
                     reference_dir=root / 'reference', keep_work=keep_work, now=now or moment(), logger=messages.append)
     result['log'] = messages
     return result
