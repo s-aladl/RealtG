@@ -56,7 +56,10 @@ export default function App() {
   ];
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    // Only the middle column scrolls. `relative` on the shell and on <main> keeps absolutely positioned
+    // descendants (screen-reader-only captions and headers deep in long pages) inside them; without it
+    // they extend the document, the window scrolls too and carries the sidebar away.
+    <div className="relative flex h-dvh overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2">
         Skip to dashboard
       </a>
@@ -78,7 +81,7 @@ export default function App() {
         />
       </aside>
 
-      <main id="main" ref={mainRef} className={`min-w-0 flex-1 overflow-y-auto ${state.locationId ? 'max-lg:pb-14' : ''}`}>
+      <main id="main" ref={mainRef} className={`relative min-w-0 flex-1 overflow-y-auto overscroll-contain ${state.locationId ? 'max-lg:pb-14' : ''}`}>
         {state.locationId ? (
           <LocationView
             locationId={state.locationId}

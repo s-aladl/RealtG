@@ -39,6 +39,14 @@ DP04_2024 = {'variables': {
 }}
 B25077_2024 = {'variables': {'B25077_001E': {'label': 'Estimate!!Median value (dollars)', 'concept': 'MEDIAN VALUE (DOLLARS)', 'universe': 'Owner-occupied housing units'}}}
 B25064_2024 = {'variables': {'B25064_001E': {'label': 'Estimate!!Median gross rent', 'concept': 'MEDIAN GROSS RENT (DOLLARS)'}}}
+# Real 2024 group metadata, in the API's order: NAME and GEO_ID come first, with every concept of the dataset (shortened here).
+EVERY_CONCEPT = 'Allocation of Medicare Coverage;Allocation of Medicaid/Means-Tested Public Coverage;Unweighted Sample Count of the Population'
+B25076_2024 = {'variables': {
+    'NAME': {'label': 'Geographic Area Name', 'concept': EVERY_CONCEPT, 'universe': 'Owner-occupied housing units'},
+    'GEO_ID': {'label': 'Geography', 'concept': EVERY_CONCEPT, 'universe': 'Owner-occupied housing units'},
+    'B25076_001MA': {'label': 'Annotation of Margin of Error!!Lower value quartile (dollars)', 'concept': 'Lower Value Quartile (Dollars)', 'universe': 'Owner-occupied housing units'},
+    'B25076_001E': {'label': 'Estimate!!Lower value quartile (dollars)', 'concept': 'Lower Value Quartile (Dollars)', 'universe': 'Owner-occupied housing units'},
+}}
 
 # Real 2024 responses.
 TEXAS = [['NAME', 'B25077_001E', 'B25077_001M', 'B25077_001EA', 'B25064_001E', 'B25064_001M', 'B25064_001EA', 'state'],
@@ -145,6 +153,18 @@ class Labels(unittest.TestCase):
     def test_profile_estimates_not_percents(self):
         table = next(t for t in TABLES if t.group == 'DP04')
         self.assertEqual([r[0] for r in acs.resolve(table, DP04_2024)], ['DP04_0004E', 'DP04_0005E'])
+
+    def test_the_title_is_the_tables_own_concept_not_the_datasets_list(self):
+        self.assertEqual(acs.table_concept(B25076_2024, 'B25076'), ('Lower Value Quartile (Dollars)', 'Owner-occupied housing units'))
+        self.assertEqual(acs.table_concept(B25077_2024, 'B25077'), ('MEDIAN VALUE (DOLLARS)', 'Owner-occupied housing units'))
+        self.assertEqual(acs.table_concept({'variables': {'NAME': B25076_2024['variables']['NAME']}}, 'B25076'), (None, None))
+        self.assertEqual(acs.table_concept(None, 'B25076'), (None, None))
+
+    def test_published_titles_skip_dataset_lists_stored_by_earlier_imports(self):
+        stored = [(2014, 'Lower Value Quartile (Dollars)'), (2019, EVERY_CONCEPT.title()), (2024, EVERY_CONCEPT.title())]
+        self.assertEqual(acs.table_title(stored), 'Lower Value Quartile (Dollars)')
+        self.assertEqual(acs.table_title([(2019, 'Old'), (2024, 'New')]), 'New')
+        self.assertIsNone(acs.table_title([(2024, EVERY_CONCEPT), (2019, None)]))
 
     def test_a_missing_or_ambiguous_label_stops_the_table(self):
         with self.assertRaisesRegex(acs.TableError, 'matches 0'):
@@ -313,13 +333,15 @@ class Export(unittest.TestCase):
         for level, data in rows.items():
             acs.store_level(db, 2024, level, data, 'now')
         with db:
-            db.execute("INSERT INTO tables VALUES ('B25077', 2024, 'acs/acs5', 'prices', 'Median Value (Dollars)', 'Owner-occupied housing units', '[]', NULL)")
+            db.execute("INSERT INTO tables VALUES ('B25077', 2024, 'acs/acs5', 'prices', ?, 'Owner-occupied housing units', '[]', NULL)", (EVERY_CONCEPT.title(),))
+            db.execute("INSERT INTO tables VALUES ('B25077', 2019, 'acs/acs5', 'prices', 'Median Value (Dollars)', 'Owner-occupied housing units', '[]', NULL)")
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)
             version = acs.export(db, out)
             manifest = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
             self.assertIn('not endorsed or certified by the Census Bureau', manifest['attribution'])
             self.assertEqual(manifest['datasets'][0]['url'], 'https://data.census.gov/table/ACSDT5Y2024.B25077')
+            self.assertEqual((manifest['datasets'][0]['title'], manifest['datasets'][0]['years']), ('Median Value (Dollars)', [2019, 2024]))
             zcta = json.loads((out / 'v' / version / 'geo' / 'us-zcta-78701.json').read_text(encoding='utf-8'))
             self.assertEqual(zcta['parents'], ['us-county-48453', 'us-cbsa-12420', 'us-state-48', 'us-nation'])
             self.assertEqual(zcta['series'][0]['points'], [['2024', 2000000, '+', None]])

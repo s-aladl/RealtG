@@ -193,6 +193,25 @@ export function shareSeries(part: StatSeries, whole: StatSeries): StatSeries {
   };
 }
 
+/**
+ * Every date a series has something published for, newest first: each value, and each unpublished
+ * date the agency gave a status (e.g. `x` suppressed). Months a source simply has no value for are left out.
+ */
+export function publishedEntries(series: StatSeries): { date: string; value: number | null; status: string | null; moe: number | null }[] {
+  return series.points
+    .filter(([, value, status]) => value != null || status != null)
+    .map(([date, value, status, moe]) => ({ date, value, status, moe: moe ?? null }))
+    .reverse();
+}
+
+/** The areas with only the series of the given tables (one source's figures); areas left without series are dropped. */
+export function seriesFromTables(areas: CensusArea[], tables: ReadonlySet<string>): CensusArea[] {
+  return areas.flatMap((area) => {
+    const series = area.series.filter((s) => tables.has(s.source));
+    return series.length ? [{ ...area, series }] : [];
+  });
+}
+
 /** Topic of each source table, from the manifest. */
 export function topicsBySource(manifest: Pick<StatisticsManifest, 'datasets'>): Map<string, string> {
   return new Map(manifest.datasets.map((dataset) => [dataset.table, dataset.topic]));

@@ -29,6 +29,16 @@ describe('ACS client', () => {
     expect(fetchImpl).toHaveBeenCalledWith('/acs/v/20261121T000000Z/geo/us-state-48.json', expect.anything());
   });
 
+  it('leaves out table titles that are the dataset’s list of every concept (versions published before the importer fix)', async () => {
+    const datasets = [
+      { table: 'B25076', title: 'Unweighted Sample Count Of The Population;Unweighted Sample Housing Units;Sex By Age', topic: 'prices', frequency: 'ACS 5-year estimates', years: [2014, 2019, 2024], url: 'https://data.census.gov/table/ACSDT5Y2024.B25076' },
+      { table: 'B25077', title: 'Median Value (Dollars)', topic: 'prices', frequency: 'ACS 5-year estimates', years: [2014, 2019, 2024], url: 'https://data.census.gov/table/ACSDT5Y2024.B25077' },
+    ];
+    const client = createAcsClient('/acs', (async () => json({ ...MANIFEST, datasets })) as typeof fetch);
+    const manifest = await client.manifest();
+    expect(manifest.datasets.map((d) => [d.table, d.title])).toEqual([['B25076', null], ['B25077', 'Median Value (Dollars)']]);
+  });
+
   it('treats a missing area or place list as unpublished, and a missing manifest as an error', async () => {
     const client = createAcsClient('/acs', (async () => json({ error: 'Not found.' }, 404)) as typeof fetch);
     expect(await client.area(MANIFEST, 'us-zcta-00501')).toBeNull();

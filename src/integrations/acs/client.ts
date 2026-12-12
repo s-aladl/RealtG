@@ -24,7 +24,10 @@ export function createAcsClient(baseUrl: string, fetchImpl?: typeof fetch): AcsC
       if (!manifest.version || !manifest.paths?.geography || !manifest.paths?.places || !Array.isArray(manifest.datasets)) {
         throw new StatisticsDataError('The U.S. Census Bureau manifest is not in the expected format.');
       }
-      return manifest;
+      // Versions published before the importer took a table's title from its own variables named some
+      // tables with the Census API's list of every concept in the dataset (joined by ";"). Those are not
+      // the table's title, so the table is shown by its id only.
+      return { ...manifest, datasets: manifest.datasets.map((dataset) => (dataset.title?.includes(';') ? { ...dataset, title: null } : dataset)) };
     },
     async area(manifest, id, signal) {
       const area = await get<CensusArea>(manifest.paths.geography.replace('{id}', encodeURIComponent(id)), signal, true);

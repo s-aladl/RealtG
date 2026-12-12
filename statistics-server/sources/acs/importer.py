@@ -359,6 +359,22 @@ def default_years(latest):
     return [latest - PERIOD_STEP * i for i in range(PERIODS)][::-1]
 
 
+def table_concept(info, group):
+    """The table's title and universe, from its own variables. A group also lists NAME and GEO_ID, whose
+    concept is every concept in the dataset joined by ';', so those are skipped."""
+    for name, variable in (info or {}).get('variables', {}).items():
+        if name.startswith(f'{group}_') and variable.get('concept'):
+            return variable['concept'], variable.get('universe')
+    return None, None
+
+
+def table_title(titles):
+    """The newest year's title, from `(year, title)` rows. Imports before table_concept stored the
+    dataset's list of every concept (joined by ';') for some years; those are not the table's title."""
+    usable = [(year, title) for year, title in titles if title and ';' not in title]
+    return max(usable)[1] if usable else None
+
+
 def table_variables(db, api: CensusApi, year, tables=TABLES):
     """Resolved variables per table for one year, cached in the database (released tables do not change)."""
     out = {}
@@ -370,8 +386,7 @@ def table_variables(db, api: CensusApi, year, tables=TABLES):
         title = universe = None
         try:
             info = api.group(year, table.dataset, table.group)
-            first = next(iter((info or {}).get('variables', {}).values()), {})
-            title, universe = first.get('concept'), first.get('universe')
+            title, universe = table_concept(info, table.group)
             resolved = resolve(table, info)
             error = None
         except ApiError as failure:
@@ -642,14 +657,17 @@ def export(db, out_dir: Path, force=False, keep_versions=2, now=None):
         write_json(staging / 'places' / f'{state}.json', sorted(entries, key=lambda e: e['name']))
     groups = {t.group: t for t in TABLES}
     datasets = []
-    for grp, title, topic, dataset, years in db.execute(
-            "SELECT grp, max(title), max(topic), max(dataset), group_concat(year) FROM "
+    titles: dict[str, list] = {}
+    for grp, year, title in db.execute('SELECT grp, year, title FROM tables WHERE variables IS NOT NULL'):
+        titles.setdefault(grp, []).append((year, title))
+    for grp, topic, dataset, years in db.execute(
+            "SELECT grp, max(topic), max(dataset), group_concat(year) FROM "
             "(SELECT * FROM tables WHERE variables IS NOT NULL ORDER BY year) GROUP BY grp ORDER BY grp"):
         if grp not in groups:
             continue
         newest = max(int(y) for y in years.split(','))
         kind = 'ACSDP5Y' if dataset.endswith('profile') else 'ACSDT5Y'
-        datasets.append({'table': grp, 'title': title, 'topic': topic, 'frequency': 'ACS 5-year estimates',
+        datasets.append({'table': grp, 'title': table_title(titles.get(grp, [])), 'topic': topic, 'frequency': 'ACS 5-year estimates',
                          'years': sorted(int(y) for y in years.split(',')), 'url': f'https://data.census.gov/table/{kind}{newest}.{grp}'})
     version = release.version
     return release.finish({

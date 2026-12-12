@@ -95,6 +95,8 @@
     -webkit-text-size-adjust: 100%;
   }
   body {
+    /* The app shell fills the window and its middle column scrolls; the window itself never does. */
+    overflow: hidden;
     @apply bg-bg text-ink font-sans antialiased;
     font-size: 14px;
     line-height: 1.45;

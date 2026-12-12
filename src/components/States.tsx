@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { CircleSlash, Inbox, RefreshCw, TriangleAlert, type LucideIcon } from 'lucide-react';
 
 /** Shared building blocks: empty, unavailable and error states, loading skeletons, and section headings. */
@@ -55,15 +55,27 @@ export function Skeleton({ className = '' }: { className?: string }) {
   return <div className={`skeleton ${className}`} aria-hidden />;
 }
 
+const HeadingLevel = createContext<2 | 3>(2);
+
+/** Sections inside `children` get level-3 headings (e.g. inside a tab panel under a level-2 heading). */
+export function NestedSections({ children }: { children: ReactNode }) {
+  return <HeadingLevel.Provider value={3}>{children}</HeadingLevel.Provider>;
+}
+
+/** The heading level of the sections here: 2, or 3 inside `NestedSections`. */
+export const useHeadingLevel = () => useContext(HeadingLevel);
+
 /** Section wrapper with a consistent heading row. */
 export function Section({ id, title, subtitle, actions, children }: { id: string; title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  const level = useHeadingLevel();
+  const Heading = level === 3 ? 'h3' : 'h2';
   return (
     <section aria-labelledby={`${id}-heading`} className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div>
-          <h2 id={`${id}-heading`} className="text-[17px] font-semibold tracking-tight text-ink">
+          <Heading id={`${id}-heading`} className={`${level === 3 ? 'text-[15px]' : 'text-[17px]'} font-semibold tracking-tight text-ink`}>
             {title}
-          </h2>
+          </Heading>
           {subtitle && <p className="mt-0.5 text-[12.5px] text-ink-3">{subtitle}</p>}
         </div>
         {actions}

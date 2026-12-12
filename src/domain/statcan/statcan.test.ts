@@ -3,7 +3,8 @@ import { matchCensusAreas } from './areas';
 import { STATCAN_HIGHLIGHTS, STATCAN_TOPIC_ORDER } from './highlights';
 import type { CensusArea, CensusGeography, StatSeries } from '@/domain/statistics/models';
 import type { StatcanManifest } from './models';
-import { comparisonPoint, findSeries, groupAreaSeries, latestPoint, nameKey, newestSeries, pickHighlight, shareSeries } from '@/domain/statistics/series';
+import { comparisonPoint, findSeries, groupAreaSeries, latestPoint, nameKey, newestSeries, pickHighlight, publishedEntries, seriesFromTables, shareSeries } from '@/domain/statistics/series';
+import { publisherOf, publisherTables } from './publishers';
 
 // Entries and values copied from the published Statistics Canada files (statistics-server/data/statcan/public).
 const GEOGRAPHIES: CensusGeography[] = [
@@ -122,6 +123,41 @@ describe('series', () => {
     ] } as StatcanManifest;
     expect(groupAreaSeries(LONDON_CMA, manifest, STATCAN_TOPIC_ORDER).map((topic) => [topic.topic, topic.groups.map((g) => g.series.length)]))
       .toEqual([['prices', [1]], ['rent', [1]], ['affordability', [2]], ['ownership', [3]]]);
+  });
+});
+
+describe('figures by source', () => {
+  // Titles as published in the Statistics Canada manifest.
+  const DATASETS = [
+    { table: '18-10-0205-01', title: 'New housing price index, monthly' },
+    { table: '34-10-0130-01', title: 'Canada Mortgage and Housing Corporation, vacancy rates, row and apartment structures of three units and over, privately initiated in census metropolitan areas, weighted average' },
+    { table: '34-10-0154-01', title: 'Canada Mortgage and Housing Corporation, housing starts, under construction and completions in selected census metropolitan areas, monthly' },
+    { table: '98-10-0239-01', title: 'Structural type of dwelling by tenure: Canada, provinces and territories, census metropolitan areas and census agglomerations' },
+    { table: '98-10-0252-01', title: null },
+  ];
+
+  it('shows CMHC’s tables (republished by Statistics Canada) under CMHC and every other table under Statistics Canada', () => {
+    expect(DATASETS.map(publisherOf)).toEqual(['statcan', 'cmhc', 'cmhc', 'statcan', 'statcan']);
+    expect([...publisherTables(DATASETS, 'cmhc')]).toEqual(['34-10-0130-01', '34-10-0154-01']);
+  });
+
+  it('splits an area’s series by table and leaves out areas without any', () => {
+    const cmhc = seriesFromTables([LONDON_CSD, LONDON_CMA], publisherTables(DATASETS, 'cmhc'));
+    expect(cmhc.map((area) => [area.id, area.series.map((s) => s.source)])).toEqual([['ca-cma-555', ['34-10-0130-01']]]);
+    const statcan = seriesFromTables([LONDON_CSD, LONDON_CMA], publisherTables(DATASETS, 'statcan'));
+    expect(statcan.map((area) => [area.id, area.series.length])).toEqual([['ca-cma-555', 6]]);
+    expect(LONDON_CMA.series).toHaveLength(7);
+  });
+
+  it('lists every published value newest first, with unpublished dates that carry a status', () => {
+    const withGap = series('rental_vacancy_rate', '34-10-0130-01', [['2023', 1.7, null], ['2024', null, 'F'], ['2025', 3.8, 'E']], {}, 'Rate');
+    expect(publishedEntries(withGap)).toEqual([
+      { date: '2025', value: 3.8, status: 'E', moe: null },
+      { date: '2024', value: null, status: 'F', moe: null },
+      { date: '2023', value: 1.7, status: null, moe: null },
+    ]);
+    const months = series('home_value_index', 'zhvi/zip', [['2026-08', null, null], ['2026-09', 452000, null], ['2026-10', 453000, null, 900]], {}, 'Dollars');
+    expect(publishedEntries(months).map((entry) => [entry.date, entry.moe])).toEqual([['2026-10', 900], ['2026-09', null]]);
   });
 });
 
