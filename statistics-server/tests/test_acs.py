@@ -38,6 +38,16 @@ DP04_2024 = {'variables': {
     'DP04_0005PE': {'label': 'Percent!!HOUSING OCCUPANCY!!Total housing units!!Rental vacancy rate'},
 }}
 B25077_2024 = {'variables': {'B25077_001E': {'label': 'Estimate!!Median value (dollars)', 'concept': 'MEDIAN VALUE (DOLLARS)', 'universe': 'Owner-occupied housing units'}}}
+B25103_2014 = {'variables': {
+    'B25103_001E': {'label': 'Estimate!!Median real estate taxes paid!!Total', 'concept': 'MORTGAGE STATUS BY MEDIAN REAL ESTATE TAXES PAID (DOLLARS)'},
+    'B25103_002E': {'label': 'Estimate!!Median real estate taxes paid!!Total!!Median real estate taxes paid for units with a mortgage'},
+    'B25103_003E': {'label': 'Estimate!!Median real estate taxes paid!!Total!!Median real estate taxes paid for units without a mortgage'},
+}}
+B25103_2024 = {'variables': {
+    'B25103_001E': {'label': 'Estimate!!Median real estate taxes paid --!!Total:', 'concept': 'Mortgage Status by Median Real Estate Taxes Paid (Dollars)'},
+    'B25103_002E': {'label': 'Estimate!!Median real estate taxes paid --!!Total:!!Median real estate taxes paid for units with a mortgage'},
+    'B25103_003E': {'label': 'Estimate!!Median real estate taxes paid --!!Total:!!Median real estate taxes paid for units without a mortgage'},
+}}
 B25064_2024 = {'variables': {'B25064_001E': {'label': 'Estimate!!Median gross rent', 'concept': 'MEDIAN GROSS RENT (DOLLARS)'}}}
 # Real 2024 group metadata, in the API's order: NAME and GEO_ID come first, with every concept of the dataset (shortened here).
 EVERY_CONCEPT = 'Allocation of Medicare Coverage;Allocation of Medicaid/Means-Tested Public Coverage;Unweighted Sample Count of the Population'
@@ -143,6 +153,14 @@ class Labels(unittest.TestCase):
         table = next(t for t in TABLES if t.group == 'B25119')
         self.assertEqual([r[:3] for r in acs.resolve(table, B25119_2014)], [r[:3] for r in acs.resolve(table, B25119_2024)])
         self.assertEqual(acs.resolve(table, B25119_2024)[0], ('B25119_002E', 'median_household_income_by_tenure', {'Tenure': 'Owner occupied'}, True))
+
+    def test_real_estate_taxes_by_mortgage_status_in_every_period(self):
+        table = next(t for t in TABLES if t.group == 'B25103')
+        expected = [('B25103_001E', 'median_real_estate_taxes', {'Mortgage status': 'Total'}, True),
+                    ('B25103_002E', 'median_real_estate_taxes', {'Mortgage status': 'With a mortgage'}, True),
+                    ('B25103_003E', 'median_real_estate_taxes', {'Mortgage status': 'Without a mortgage'}, True)]
+        self.assertEqual(sorted(acs.resolve(table, B25103_2014)), expected)
+        self.assertEqual(sorted(acs.resolve(table, B25103_2024)), expected)
 
     def test_breakdowns_take_every_member_with_the_published_label(self):
         table = next(t for t in TABLES if t.group == 'B25034')

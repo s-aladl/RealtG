@@ -8,7 +8,7 @@ on:
       dataset:
         description: Dataset
         type: choice
-        options: [zillow, redfin, statcan, acs]
+        options: [zillow, redfin, statcan, acs, mktiq]
       version:
         description: 'Version to make live (empty: the newest one older than the live version)'
         default: ''

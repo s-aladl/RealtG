@@ -2,7 +2,7 @@
 # server. See statistics-server/README.md ("Hosting and deployment") for the secrets and the server set-up.
 #
 # Every day the `check` job asks each source whether it released anything since the last import
-# (update.py --check): Zillow and Redfin by their files' fingerprints (HEAD requests) against the live
+# (update.py --check): Zillow, Redfin and MKTIQ by their files' fingerprints (HEAD requests) against the live
 # manifests, Statistics Canada by every table's release time (one request), the ACS by the Census Bureau's
 # catalogue dates, both against the releases recorded in the live status.json. It downloads no data and
 # does not connect to the server. Only the sources with something new go on to the `update` job: tests,
@@ -19,7 +19,7 @@ on:
     inputs:
       datasets:
         description: Datasets to check and import (space-separated)
-        default: statcan acs zillow redfin
+        default: statcan acs zillow redfin mktiq
       force:
         description: Import even when the check finds nothing new (Statistics Canada and ACS download everything again)
         type: boolean
@@ -48,7 +48,7 @@ jobs:
     outputs:
       changed: ${{ steps.check.outputs.changed }}
     env:
-      DATASETS: ${{ inputs.datasets || 'statcan acs zillow redfin' }}
+      DATASETS: ${{ inputs.datasets || 'statcan acs zillow redfin mktiq' }}
     steps:
       - uses: actions/checkout@v4
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { SidePanel } from '@/components/SidePanel';
 import { sourcesFor } from '@/config/sources';
 import type { SourceLocation, SearchRadius } from '@/domain/models/geo';
 import { locationKeyFor, type SourceQuery } from '@/domain/sources/models';
@@ -21,12 +22,12 @@ interface Props {
   openPropertyId: string | null;
   onOpenProperty: (id: string) => void;
   /** Whether the sources drawer is open (screens narrower than the three-panel layout). */
-  sourcesOpen: boolean;
-  onSourcesOpenChange: (open: boolean) => void;
+  panelOpen: boolean;
+  onPanelOpenChange: (open: boolean) => void;
 }
 
 /** The listings tab: the unified feed for one location, plus the sources panel on the right. */
-export function ListingsView({ location, radius, searchRequest, onSearchHandled, openPropertyId, onOpenProperty, sourcesOpen, onSourcesOpenChange }: Props) {
+export function ListingsView({ location, radius, searchRequest, onSearchHandled, openPropertyId, onOpenProperty, panelOpen, onPanelOpenChange }: Props) {
   const query: SourceQuery = useMemo(
     () => ({
       locationKey: locationKeyFor(location.id, radius), locationId: location.id, radius, countryCode: location.countryCode, admin1Code: location.admin1?.code ?? null,
@@ -44,13 +45,6 @@ export function ListingsView({ location, radius, searchRequest, onSearchHandled,
     if (sourcesFor(query).length > 0) void sourceManager.refreshAll(query);
   }, [searchRequest, query, onSearchHandled]);
 
-  useEffect(() => {
-    if (!sourcesOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => event.key === 'Escape' && onSourcesOpenChange(false);
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [sourcesOpen, onSourcesOpenChange]);
-
   return (
     <div className="flex items-start">
       <div className="min-w-0 flex-1 space-y-8 p-4 sm:p-6">
@@ -67,15 +61,9 @@ export function ListingsView({ location, radius, searchRequest, onSearchHandled,
         />
       </div>
 
-      {sourcesOpen && <div className="fixed inset-0 z-30 bg-black/40 xl:hidden" onClick={() => onSourcesOpenChange(false)} aria-hidden />}
-      <aside
-        aria-label="Housing data sources"
-        className={`fixed inset-y-0 right-0 z-40 w-[340px] max-w-[90vw] overflow-y-auto border-l border-line bg-surface transition-transform duration-200 xl:sticky xl:top-0 xl:z-auto xl:h-[calc(100dvh-2rem)] xl:w-[320px] xl:shrink-0 xl:translate-x-0 ${
-          sourcesOpen ? 'translate-x-0 shadow-2xl' : 'translate-x-full max-xl:invisible'
-        }`}
-      >
-        <SourcesPanel query={query} location={feed.location} disabled={feed.disabled} onClose={sourcesOpen ? () => onSourcesOpenChange(false) : undefined} />
-      </aside>
+      <SidePanel label="Housing data sources" open={panelOpen} onOpenChange={onPanelOpenChange}>
+        <SourcesPanel query={query} location={feed.location} disabled={feed.disabled} onClose={panelOpen ? () => onPanelOpenChange(false) : undefined} />
+      </SidePanel>
     </div>
   );
 }

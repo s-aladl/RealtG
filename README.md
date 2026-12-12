@@ -31,7 +31,9 @@ Listings show asking prices. Sale prices of individual homes and valuation estim
 
 The **Market** tab shows data from Statistics Canada and CMHC for Canadian locations. For US locations it shows Zillow Research home values, rents and forecasts and Redfin Data Center sale prices, asking prices and market activity (by ZIP code, city, county, metro area and state, with 1, 5 and 10-year appreciation, price to rent, rental yield and a comparison of your search's listings with these benchmarks), followed by U.S. Census Bureau survey data. These figures describe areas, not individual homes. They come from a separate server; see [statistics-server/README.md](statistics-server/README.md), which lists every source, what it provides and how often it updates.
 
-Housing market data: Zillow Research (zillow.com/research/data); Redfin Data Center (redfin.com/news/data-center), used for non-commercial purposes.
+A panel beside the Market tab holds a **mortgage calculator** (with Canada's minimum down payment and CMHC mortgage insurance premiums; in the US, private mortgage insurance below 20% down at the rate your lender quotes, until it ends at 78% of the price; "How it's calculated" shows each step with your numbers) and a **property tax calculator**: in Canada it uses the municipality's residential rate from MKTIQ Research's table of published municipal rates (the province's rates are also listed in an MKTIQ Research tab); in the US, the area's median real estate taxes paid as a share of its median home value (Census Bureau survey data). You enter the interest rate (and the PMI rate); none is suggested. The results are estimates, not quotes.
+
+Housing market data: Zillow Research (zillow.com/research/data); Redfin Data Center (redfin.com/news/data-center), used for non-commercial purposes. Canadian property tax rates: MKTIQ Research (mktiq.ca), compiled from each municipality's or province's published rates.
 
 This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.
 

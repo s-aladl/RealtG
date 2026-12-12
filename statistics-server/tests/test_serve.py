@@ -80,7 +80,7 @@ class ServeTest(unittest.TestCase):
 
     def test_serves_every_dataset_of_the_catalog(self):
         import serve
-        self.assertEqual(sorted(serve.DATASETS), ['acs', 'redfin', 'statcan', 'zillow'])
+        self.assertEqual(sorted(serve.DATASETS), ['acs', 'mktiq', 'redfin', 'statcan', 'zillow'])
 
     def test_any_origin_may_read(self):
         response, _ = self.request('/acs/manifest.json', headers={'Origin': 'chrome-extension://abc'})

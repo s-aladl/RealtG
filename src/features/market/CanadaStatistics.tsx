@@ -1,27 +1,31 @@
 /**
- * Market analytics for Canadian locations: the census areas matched, the key figures, then one tab per
- * source with everything it publishes for those areas: Statistics Canada's own tables, and CMHC's rental
- * survey and housing-start tables (republished by Statistics Canada). Area statistics, not listing
- * prices: nothing here feeds listing statistics.
+ * Market analytics for Canadian locations: the Market overview (the most important figures, each tile
+ * naming its source), then one tab per source with everything it publishes for the matched census areas:
+ * Statistics Canada's own tables, and CMHC's rental survey and housing-start tables (republished by
+ * Statistics Canada). Area statistics, not listing prices: nothing here feeds listing statistics.
  */
 import { useMemo, useState } from 'react';
 import { ErrorState, Section, UnavailableState } from '@/components/States';
 import type { SourceLocation } from '@/domain/models/geo';
-import { censusLevelLabel } from '@/domain/statcan/areas';
-import { STATCAN_HIGHLIGHTS, STATCAN_TOPIC_ORDER } from '@/domain/statcan/highlights';
+import { matchMunicipality } from '@/domain/finance/propertyTax';
+import { censusLevelLabel, provinceCodeOf } from '@/domain/statcan/areas';
+import { STATCAN_HIGHLIGHTS, STATCAN_OVERVIEW, STATCAN_TOPIC_ORDER, type StatcanHighlight } from '@/domain/statcan/highlights';
 import type { StatcanDataset, StatcanManifest } from '@/domain/statcan/models';
 import { STATCAN_PUBLISHER_NAMES, publisherOf, type StatcanPublisher } from '@/domain/statcan/publishers';
 import type { CensusArea, StatSeries } from '@/domain/statistics/models';
 import { findSeries, latestPoint, observedPoints, seriesFromTables } from '@/domain/statistics/series';
 import { formatDate } from '@/i18n/format';
+import { useMunicipalTaxRates } from '@/services/statistics/mktiqQueries';
 import { useCanadaStatistics } from '@/services/statistics/statcanQueries';
 import { AppreciationTable } from './Appreciation';
 import { LineChart } from './charts';
-import { CoverageCard } from './Coverage';
 import { formatAxisValue, formatRefDate } from './format';
-import { KeyFigures, StatisticsLoading, type DateFormatter, type KeyFiguresConfig } from './KeyFigures';
+import { CensusTile, KeyFigures, StatisticsLoading, type DateFormatter, type KeyFiguresConfig } from './KeyFigures';
+import { MktiqPanel } from './MktiqRates';
 import { SeriesExplorer, type ExplorerConfig } from './SeriesExplorer';
-import { SourcePanel, SourceTabs, seriesCount, type SourceTableRow } from './SourceTabs';
+import { MKTIQ_NAME } from './sourceNames';
+import { SourcePanel, SourceTabs, seriesCount, type SourceTab, type SourceTableRow } from './SourceTabs';
+import { MarketOverview } from './Tiles';
 
 const COUNTRY = 'CA';
 const CHART_COLORS = ['var(--series-asking)', 'var(--series-sold)', 'var(--series-neutral)', 'var(--series-estimate)'];
@@ -42,43 +46,56 @@ export function CanadaStatistics({ location }: { location: SourceLocation }) {
   if (!stats.areas.length) {
     return <div className="p-4 sm:p-6"><div className="card"><UnavailableState title="No Statistics Canada data for this location" description={stats.match.notes[0]} /></div></div>;
   }
-  return <Dashboard manifest={stats.manifest} areas={stats.areas} notes={stats.match.notes} loadingAreas={stats.loadingAreas} />;
+  return <Dashboard location={location} subdivisionName={stats.match.subdivision?.name ?? null} manifest={stats.manifest} areas={stats.areas}
+    notes={stats.match.notes} loadingAreas={stats.loadingAreas} />;
 }
 
-function Dashboard({ manifest, areas, notes, loadingAreas }: { manifest: StatcanManifest; areas: CensusArea[]; notes: string[]; loadingAreas: number }) {
+function Dashboard({ location, subdivisionName, manifest, areas, notes, loadingAreas }: {
+  location: SourceLocation; subdivisionName: string | null; manifest: StatcanManifest; areas: CensusArea[]; notes: string[]; loadingAreas: number;
+}) {
+  const mktiq = useMktiqTab(location, subdivisionName, areas);
   const frequencies = useMemo(() => new Map(manifest.datasets.map((d) => [d.table, d.frequency])), [manifest]);
+  const publishers = useMemo(() => new Map(manifest.datasets.map((d) => [d.table, publisherOf(d)])), [manifest]);
   const dateOf: DateFormatter = (series, date) => formatRefDate(date, frequencies.get(series.source));
   const sources = useMemo(() => (['statcan', 'cmhc'] as const).map((publisher) => {
     const datasets = manifest.datasets.filter((dataset) => publisherOf(dataset) === publisher);
     return { publisher, datasets, areas: seriesFromTables(areas, new Set(datasets.map((d) => d.table))) };
   }), [manifest, areas]);
-  const figures: KeyFiguresConfig = {
+  const figures: KeyFiguresConfig<StatcanHighlight> = {
     country: COUNTRY,
-    highlights: STATCAN_HIGHLIGHTS,
     levelLabel: censusLevelLabel,
     // Each figure is compared with the province (or Canada, when the figure is the province's).
     compareWith: (area, all) => (area.level === 'country' ? null : all.find((a) => a.level === (area.level === 'province' ? 'country' : 'province')) ?? null),
     dateOf,
     statuses: manifest.statuses,
+    // Named by the tables the figure uses; a figure not published here by its declared publisher.
+    sourceOf: (highlight, value) => [...new Set((value?.sources.map((table) => publishers.get(table)) ?? [highlight.publisher])
+      .map((publisher) => STATCAN_PUBLISHER_NAMES[publisher ?? highlight.publisher]))],
   };
   const explorer: ExplorerConfig = { country: COUNTRY, levelLabel: censusLevelLabel, topicOrder: STATCAN_TOPIC_ORDER, dateOf };
 
   return (
     <div className="space-y-8 p-4 sm:p-6">
-      <CoverageCard notes={notes}
-        rows={[{ key: 'statcan', label: 'Statistics Canada and CMHC', status: 'success', areas, loadingAreas, levelLabel: censusLevelLabel }]} />
+      <MarketOverview>
+        {STATCAN_OVERVIEW.map((id) => STATCAN_HIGHLIGHTS.find((h) => h.id === id)!).map((highlight) => (
+          <CensusTile key={highlight.id} highlight={highlight} areas={areas} config={figures} />
+        ))}
+      </MarketOverview>
 
-      <KeyFigures id="statcan-highlights" title="Key figures" areas={areas} config={figures}
-        subtitle="Each figure comes from the most local area that publishes it, compared with the province. Calculated figures name every table they use. These describe the area, not any listed property." />
-
-      <SourceTabs tabs={sources.map(({ publisher, datasets, areas: sourceAreas }) => ({
+      <SourceTabs tabs={[...sources.map(({ publisher, datasets, areas: sourceAreas }): SourceTab => ({
         key: publisher,
         label: STATCAN_PUBLISHER_NAMES[publisher],
         count: seriesCount(sourceAreas),
         content: (
-          <SourcePanel name={STATCAN_PUBLISHER_NAMES[publisher]} status="success" hasAreas={sourceAreas.length > 0}
-            about={<About publisher={publisher} datasets={datasets} manifest={manifest} />} tables={datasets.map(tableRow)}
-            emptyDescription={publisher === 'cmhc' ? 'CMHC’s rental survey and housing starts cover metro areas and municipalities of 10,000 people and over.' : undefined}>
+          <SourcePanel name={STATCAN_PUBLISHER_NAMES[publisher]} status="success"
+            coverage={{
+              areas: sourceAreas, loadingAreas, levelLabel: censusLevelLabel,
+              notes: sourceAreas.length || publisher === 'statcan' ? notes : ['CMHC’s rental survey and housing starts cover metro areas and municipalities of 10,000 people and over.', ...notes],
+            }}
+            about={<About publisher={publisher} datasets={datasets} manifest={manifest} />} tables={datasets.map(tableRow)}>
+            <KeyFigures id={`${publisher}-highlights`} title="Key figures" areas={areas} config={figures}
+              highlights={STATCAN_HIGHLIGHTS.filter((h) => h.publisher === publisher)}
+              subtitle="Each figure comes from the most local area that publishes it, compared with the province. Calculated figures name every table they use." />
             {publisher === 'statcan' ? (
               <>
                 <PriceIndexChart areas={sourceAreas} dateOf={dateOf} />
@@ -90,14 +107,32 @@ function Dashboard({ manifest, areas, notes, loadingAreas }: { manifest: Statcan
               subtitle={`Every series ${publisher === 'cmhc' ? 'CMHC publishes through Statistics Canada' : 'Statistics Canada publishes'} for each matched area, with its latest value and history.`} />
           </SourcePanel>
         ),
-      }))} />
+      })), ...(mktiq ? [mktiq.tab] : [])]} />
 
       <footer className="space-y-1 border-t border-line pt-4 text-[12px] text-ink-3">
         <p>{manifest.attribution} Used under the <a className="underline hover:text-ink" href={manifest.licence.url} target="_blank" rel="noreferrer">{manifest.licence.name}</a>.</p>
+        {mktiq && <p>{mktiq.attribution} Each rate keeps its publisher’s terms (listed in the {MKTIQ_NAME} tab).</p>}
         <p>Published {new Date(manifest.generated).toLocaleDateString('en-CA', { dateStyle: 'medium' })} from {manifest.datasets.length} tables. Values marked E should be used with caution; missing values were not published by Statistics Canada.</p>
       </footer>
     </div>
   );
+}
+
+/** MKTIQ Research's tab, when it publishes municipal rates for the location's province (otherwise none). */
+function useMktiqTab(location: SourceLocation, subdivisionName: string | null, areas: CensusArea[]): { tab: SourceTab; attribution: string } | null {
+  const city = location.hierarchy.find((ref) => ref.type === 'city')?.name ?? null;
+  const provinceCode = provinceCodeOf({ postalCode: location.postalCode ?? null, admin1Code: location.admin1?.code ?? null });
+  const rates = useMunicipalTaxRates(provinceCode);
+  const match = useMemo(() => matchMunicipality([city, subdivisionName], rates.rows), [city, subdivisionName, rates.rows]);
+  if (rates.status !== 'success' || !rates.manifest || !provinceCode || !rates.rows.length) return null;
+  const provinceName = location.admin1?.name ?? areas.find((area) => area.level === 'province')?.name ?? 'this province';
+  return {
+    attribution: rates.manifest.attribution,
+    tab: {
+      key: 'mktiq', label: MKTIQ_NAME, count: rates.rows.length, countTitle: `${rates.rows.length} municipalities in ${provinceName}`,
+      content: <MktiqPanel manifest={rates.manifest} rows={rates.rows} provinceName={provinceName} provinceCode={provinceCode} cityName={city} match={match} />,
+    },
+  };
 }
 
 function About({ publisher, datasets, manifest }: { publisher: StatcanPublisher; datasets: StatcanDataset[]; manifest: StatcanManifest }) {

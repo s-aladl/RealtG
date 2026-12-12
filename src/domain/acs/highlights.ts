@@ -16,6 +16,8 @@ export const ACS_HIGHLIGHTS: Highlight[] = [
     note: 'Median home value ÷ median household income, same period' },
   { id: 'owner-costs', label: 'Monthly owner costs, with a mortgage', metric: 'median_owner_costs', dimensions: { 'Mortgage status': 'With a mortgage' },
     note: 'Median of mortgage, taxes, insurance, utilities and fees' },
+  { id: 'property-taxes', label: 'Median real estate taxes paid', metric: 'median_real_estate_taxes', dimensions: { 'Mortgage status': 'Total' },
+    note: 'Yearly, owner-occupied homes' },
   { id: 'rent', label: 'Median gross rent', metric: 'median_gross_rent', note: 'Rent plus utilities, renter-occupied homes' },
   { id: 'rent-2br', label: 'Median gross rent, 2 bedrooms', metric: 'median_gross_rent_by_bedrooms', dimensions: { Bedrooms: '2 bedrooms' }, note: 'Rent plus utilities, renter-occupied homes' },
   { id: 'vacancy', label: 'Rental vacancy rate', metric: 'rental_vacancy_rate', note: 'Share of the rental inventory vacant for rent' },

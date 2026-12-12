@@ -1,5 +1,5 @@
 """PropertyScout statistics server: serves the published Statistics Canada, U.S. Census Bureau ACS,
-Zillow Research and Redfin Data Center files over read-only HTTP.
+Zillow Research, Redfin Data Center and MKTIQ Research files over read-only HTTP.
 
     python statistics-server/serve.py                      # http://127.0.0.1:8788; also npm run stats
     python statistics-server/serve.py --host 0.0.0.0 --port 8788
@@ -9,7 +9,7 @@ Data routes support GET and HEAD; OPTIONS provides CORS preflight responses:
     /health                 {"service": "propertyscout-statistics", "datasets": {"statcan": "<version>" | null, "acs": …}}
     /status.json            data/status.json: the last import of each dataset (update.py)
     /<dataset>/<path>.json  data/<dataset>/public/<path>.json for each dataset in catalog.py
-                            (statcan, acs, zillow, redfin)
+                            (statcan, acs, zillow, redfin, mktiq)
 
 `manifest.json` is sent with `Cache-Control: no-cache` and an ETag (revalidated, usually a 304);
 files under `v/<version>/` never change and are cached as immutable. Responses are gzipped when

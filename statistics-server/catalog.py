@@ -15,11 +15,13 @@ DATA_DIR = Path(__file__).resolve().parent / 'data'
 class Dataset:
     name: str
     title: str
-    #: Importer module; `markets` importers expose DATASET and parse_all, the `incremental` ones a
-    #: `main(argv)` CLI plus `changes(recorded)` and `recorded_releases()` for `update.py --check`.
+    #: Importer module; `markets` importers expose DATASET and parse_all, `table` importers `check()` and
+    #: `update()`, the `incremental` ones a `main(argv)` CLI plus `changes(recorded)` and `recorded_releases()`
+    #: for `update.py --check`.
     module: str
-    #: `markets`: rebuilt from the source's full files, no state kept. `incremental`: keeps a SQLite
-    #: database, which the workflow fetches from the server before an import and saves back after it.
+    #: `markets`: rebuilt from the source's full files, no state kept. `table`: rebuilt from one file, no
+    #: state kept. `incremental`: keeps a SQLite database, which the workflow fetches from the server before
+    #: an import and saves back after it.
     kind: str
     #: When the source publishes and how the daily check (update.py --check) notices it.
     releases: str
@@ -40,6 +42,9 @@ DATASETS: dict[str, Dataset] = {d.name: d for d in (
             'Monthly, around the 16th, all files at once; the check compares their fingerprints.'),
     Dataset('redfin', 'Redfin Data Center housing market and price drops', 'sources.redfin.importer', 'markets',
             'Monthly, in the second week, all files at once; the check compares their fingerprints.'),
+    Dataset('mktiq', 'MKTIQ Research municipal property tax rates (Canada)', 'sources.mktiq.importer', 'table',
+            "When MKTIQ updates its table (municipalities set their rates once a year, mostly in spring and summer); "
+            "the check compares the file's fingerprint."),
 )}
 
 #: Checked and imported by `python statistics-server/update.py` when no dataset is named.

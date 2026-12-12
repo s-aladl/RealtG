@@ -54,12 +54,22 @@ export interface CensusAreaMatch {
   notes: string[];
 }
 
+const fsaOf = (postalCode: string | null | undefined) => {
+  const compact = (postalCode ?? '').replace(/[\s-]/g, '').toUpperCase();
+  return FSA_PATTERN.test(compact) ? compact.slice(0, 3) : null;
+};
+
+/** The location's province code (e.g. `35`), from its province, else its postal code's first letter. */
+export function provinceCodeOf({ postalCode, admin1Code }: Pick<CensusAreaQuery, 'postalCode' | 'admin1Code'>): string | null {
+  const fsa = fsaOf(postalCode);
+  return (admin1Code && PROVINCE_CODES[admin1Code.toUpperCase()]) || (fsa ? FSA_PROVINCE[fsa[0]] : undefined) || null;
+}
+
 export function matchCensusAreas(query: CensusAreaQuery, geographies: CensusGeography[]): CensusAreaMatch {
   const byId = new Map(geographies.map((geography) => [geography.id, geography]));
   const notes: string[] = [];
-  const compact = (query.postalCode ?? '').replace(/[\s-]/g, '').toUpperCase();
-  const fsa = FSA_PATTERN.test(compact) ? compact.slice(0, 3) : null;
-  const province = (query.admin1Code && PROVINCE_CODES[query.admin1Code.toUpperCase()]) || (fsa ? FSA_PROVINCE[fsa[0]] : undefined) || null;
+  const fsa = fsaOf(query.postalCode);
+  const province = provinceCodeOf(query);
   const found = new Map<string, CensusGeography>();
   const add = (id: string | null | undefined) => {
     const geography = id ? byId.get(id) : undefined;

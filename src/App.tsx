@@ -3,27 +3,29 @@
  * page), the bottom navigation on small screens, and the property details drawer.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Database, LayoutList, MapPin } from 'lucide-react';
+import { ChartLine, LayoutList, MapPin } from 'lucide-react';
 import type { LocationId, SearchRadius } from '@/domain/models/geo';
 import { locationKeyFor } from '@/domain/sources/models';
 import type { SearchRequest } from '@/features/listings/ListingsView';
 import { PropertyDrawer } from '@/features/listings/PropertyDrawer';
 import { LocationView } from '@/features/location/LocationView';
+import { PANELS } from '@/features/location/panels';
 import { Welcome } from '@/features/location/Welcome';
 import { Sidebar } from '@/features/sidebar/Sidebar';
-import { useDashboardState } from '@/hooks/useDashboardState';
+import { useDashboardState, type DashboardView } from '@/hooks/useDashboardState';
 
 export default function App() {
   const state = useDashboardState();
-  const { selectLocation, openProperty } = state;
+  const { selectLocation, openProperty, setView } = state;
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
+  /** The open view's side panel (sources or calculators) as a drawer, below the three-panel layout. */
+  const [panelOpen, setPanelOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
   const openLocation = useCallback((locationId: LocationId | null, radius: SearchRadius | null = null) => {
     selectLocation(locationId, radius);
     setNavigationOpen(false);
-    setSourcesOpen(false);
+    setPanelOpen(false);
   }, [selectLocation]);
   const closeProperty = useCallback(() => openProperty(null), [openProperty]);
 
@@ -49,10 +51,17 @@ export default function App() {
   }, [navigationOpen]);
 
   const openNavigation = () => setNavigationOpen(true);
+  // The side panel belongs to the view: switching views closes the drawer.
+  const changeView = useCallback((view: DashboardView) => {
+    setPanelOpen(false);
+    setView(view);
+  }, [setView]);
+  const market = state.view === 'market';
+  const panel = PANELS[state.view];
   const mobileTabs = [
-    { label: 'Locations', icon: MapPin, active: navigationOpen, onClick: () => { setSourcesOpen(false); setNavigationOpen(true); } },
-    { label: 'Listings', icon: LayoutList, active: !navigationOpen && !sourcesOpen, onClick: () => { setNavigationOpen(false); setSourcesOpen(false); state.setView('listings'); } },
-    { label: 'Sources', icon: Database, active: sourcesOpen, onClick: () => { setNavigationOpen(false); state.setView('listings'); setSourcesOpen(true); } },
+    { label: 'Locations', icon: MapPin, active: navigationOpen, onClick: () => { setPanelOpen(false); setNavigationOpen(true); } },
+    { label: market ? 'Market' : 'Listings', icon: market ? ChartLine : LayoutList, active: !navigationOpen && !panelOpen, onClick: () => { setNavigationOpen(false); setPanelOpen(false); } },
+    { label: panel.label, icon: panel.icon, active: panelOpen, onClick: () => { setNavigationOpen(false); setPanelOpen(true); } },
   ];
 
   return (
@@ -87,13 +96,13 @@ export default function App() {
             locationId={state.locationId}
             radius={state.radius}
             view={state.view}
-            onViewChange={state.setView}
+            onViewChange={changeView}
             propertyId={state.propertyId}
             onOpenProperty={openProperty}
             searchRequest={searchRequest}
             onSearchHandled={searchHandled}
-            sourcesOpen={sourcesOpen}
-            onSourcesOpenChange={setSourcesOpen}
+            panelOpen={panelOpen}
+            onPanelOpenChange={setPanelOpen}
             onOpenNavigation={openNavigation}
           />
         ) : (

@@ -13,8 +13,9 @@ def main(argv):
     print('|---|---|---|---|---|---|---|---|---|---|')
     for name, result in sorted(status.get('sources', {}).items()):
         coverage, release = result.get('coverage') or {}, result.get('release') or {}
-        areas = sum((coverage.get('areas') or {}).values()) if isinstance(coverage.get('areas'), dict) else ''
-        months = f'{coverage.get("firstDate", "")}–{coverage.get("lastDate", "")}' if coverage else ''
+        areas = sum((coverage.get('areas') or {}).values()) if isinstance(coverage.get('areas'), dict) else coverage.get('municipalities', '')
+        # MKTIQ's table: its tax years instead of months.
+        months = ', '.join(coverage['taxYears']) if coverage.get('taxYears') else f'{coverage.get("firstDate", "")}–{coverage.get("lastDate", "")}' if coverage else ''
         size = f'{release["bytes"] / 2**20:.0f} MB' if release.get('bytes') else ''
         print(f'| {name} | {result.get("outcome")} | {result.get("version") or ""} | {areas} | {coverage.get("observations", "")} | {months} '
               f'| {release.get("files", "")} | {size} | {result.get("lastSuccess") or ""} | {(result.get("error") or "").replace("|", "/")[:200]} |')

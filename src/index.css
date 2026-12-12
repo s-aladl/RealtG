@@ -139,6 +139,13 @@
   .skeleton {
     @apply animate-pulse rounded-md bg-surface-3;
   }
+  /* A location view's right-hand panel (SidePanel): from xl it stays in view below the sticky location header. */
+  @media (width >= 80rem) {
+    .side-panel {
+      top: var(--location-header-height, 0px);
+      height: calc(100dvh - var(--location-header-height, 0px));
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

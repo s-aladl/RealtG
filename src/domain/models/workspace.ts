@@ -36,4 +36,20 @@ export interface Preferences {
   showMap?: boolean;
   /** Map layers switched on (`MapLayerId`s); unknown ids are ignored. */
   mapLayers?: string[];
+  /** The Market tab's calculator inputs, per country (amounts in that country's currency, never converted). */
+  calculator?: Partial<Record<CountryCode, CalculatorInputs>>;
+}
+
+/** What the person typed into the mortgage calculator; text as typed, read when calculating. */
+export interface CalculatorInputs {
+  price?: string;
+  downPercent?: string;
+  /** Yearly interest rate in percent. */
+  rate?: string;
+  years?: number;
+  compounding?: 'monthly' | 'semi-annual';
+  /** Canada: a first-time buyer or a newly built home (insured amortizations of up to 30 years). */
+  extendedAmortization?: boolean;
+  /** U.S.: the yearly private mortgage insurance rate in percent of the loan, as the person's lender quotes it. */
+  pmiRate?: string;
 }

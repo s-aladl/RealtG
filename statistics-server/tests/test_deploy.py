@@ -277,6 +277,18 @@ class VerifyTest(unittest.TestCase):
             self.assertEqual(verify.main([self.base, 'zillow', A]), 0)
             self.assertEqual(verify.main([self.base, 'zillow', B]), 1)  # another version is live
 
+    def test_a_rate_table_answers_with_municipalities(self):
+        public = self.data / 'mktiq' / 'public'
+        (public / 'v' / A).mkdir(parents=True)
+        manifest = {'version': A, 'paths': {'rates': f'v/{A}/rates.json'}}
+        (public / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        (public / 'v' / A / 'rates.json').write_text(json.dumps({'provinces': {}}), encoding='utf-8')
+        self.server.datasets['mktiq'] = public.resolve()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), mock.patch.object(verify.time, 'sleep'):
+            self.assertEqual(verify.main([self.base, 'mktiq', A]), 1)  # an empty table
+            (public / 'v' / A / 'rates.json').write_text(json.dumps({'provinces': {'35': [{'name': 'London'}]}}), encoding='utf-8')
+            self.assertEqual(verify.main([self.base, 'mktiq', A]), 0)
+
 
 class SummaryTest(unittest.TestCase):
     def test_table(self):
@@ -294,6 +306,16 @@ class SummaryTest(unittest.TestCase):
         self.assertIn('| redfin | failed |', text)
         self.assertIn('FetchError: a/b', text)
         self.assertIn('- zillow: w', text)
+
+    def test_a_rate_table(self):
+        path = Path(tempfile.mkdtemp()) / 'status.json'
+        path.write_text(json.dumps({'sources': {'mktiq': {'outcome': 'published', 'version': B, 'release': {'files': 1, 'bytes': 2**20},
+                                                          'coverage': {'municipalities': 817, 'provinces': {'35': 63}, 'taxYears': ['2025–26', '2026']}}}}),
+                        encoding='utf-8')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            summary.main([str(path)])
+        self.assertIn(f'| mktiq | published | {B} | 817 |  | 2025–26, 2026 | 1 | 1 MB |', out.getvalue())
 
 
 class UpdateCommandTest(unittest.TestCase):
@@ -348,7 +370,7 @@ class UpdateCommandTest(unittest.TestCase):
             code = update.main(['zillow', 'redfin', '--status', str(self.folder / 'status.json')])
         self.assertEqual(code, 1)
         self.assertEqual(output.read_text(encoding='utf-8'), 'published=zillow\nfailed=redfin\n')
-        self.assertEqual(update.DEFAULT, ('statcan', 'acs', 'zillow', 'redfin'))  # every source, when none is named
+        self.assertEqual(update.DEFAULT, ('statcan', 'acs', 'zillow', 'redfin', 'mktiq'))  # every source, when none is named
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             update.main(['remax'])
 

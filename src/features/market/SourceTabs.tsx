@@ -5,12 +5,15 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { ErrorState, NestedSections, Skeleton, UnavailableState } from '@/components/States';
+import { SourceAreas, type SourceCoverage } from './Coverage';
 
 export interface SourceTab {
   key: string;
   label: string;
   /** Series published for this location's areas; null while they load or when they could not be loaded. */
   count: number | null;
+  /** What the count counts, when not series (e.g. "63 municipalities in Ontario"). */
+  countTitle?: string;
   content: ReactNode;
 }
 
@@ -37,7 +40,7 @@ export function SourceTabs({ tabs }: { tabs: SourceTab[] }) {
       <div>
         <h2 id={`${id}-heading`} className="text-[17px] font-semibold tracking-tight text-ink">Data by source</h2>
         <p className="mt-0.5 text-[12.5px] text-ink-3">
-          Everything each source publishes for this location’s areas: its charts, every series of every matched area (select a series to list all its values), and the tables imported.
+          Everything each source publishes for this location’s areas: the areas it covers, its key figures and charts, every series of every matched area (select a series to list all its values), and the tables imported.
         </p>
       </div>
       <div role="tablist" aria-label="Source" className="flex flex-wrap gap-x-1 border-b border-line" onKeyDown={onKeyDown}>
@@ -46,7 +49,7 @@ export function SourceTabs({ tabs }: { tabs: SourceTab[] }) {
             tabIndex={tab === active ? 0 : -1} onClick={() => setSelected(tab.key)}
             className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] font-medium transition-colors ${tab === active ? 'border-accent text-accent-ink' : 'border-transparent text-ink-2 hover:text-ink'}`}>
             {tab.label}
-            {tab.count != null && <span className="tabular rounded bg-surface-2 px-1.5 text-[11px] font-normal text-ink-3" title={`${tab.count} series for this location’s areas`}>{tab.count}</span>}
+            {tab.count != null && <span className="tabular rounded bg-surface-2 px-1.5 text-[11px] font-normal text-ink-3" title={tab.countTitle ?? `${tab.count} series for this location’s areas`}>{tab.count}</span>}
           </button>
         ))}
       </div>
@@ -69,18 +72,17 @@ export interface SourceTableRow {
 }
 
 /**
- * One source's panel: what it is and how current it is, then its figures for the location (or why there
- * are none), then the tables imported from it.
+ * One source's panel: what it is and how current it is, the areas it covers here, then its figures for
+ * the location (or why there are none), then the tables imported from it.
  */
-export function SourcePanel({ name, about, status, error, onRetry, hasAreas, emptyDescription, tables, children }: {
+export function SourcePanel({ name, about, status, error, onRetry, coverage, tables, children }: {
   name: string;
   /** Description, freshness and licence lines. */
   about: ReactNode;
   status: 'pending' | 'error' | 'success';
   error?: unknown;
   onRetry?: () => void;
-  hasAreas: boolean;
-  emptyDescription?: string;
+  coverage: SourceCoverage;
   tables: SourceTableRow[];
   children: ReactNode;
 }) {
@@ -94,9 +96,14 @@ export function SourcePanel({ name, about, status, error, onRetry, hasAreas, emp
           <Skeleton className="h-8 w-64" />
           <Skeleton className="h-64 w-full" />
         </div>
-      ) : !hasAreas ? (
-        <div className="card"><UnavailableState title={`${name} publishes no figures for this location’s areas`} description={emptyDescription} /></div>
-      ) : children}
+      ) : !coverage.areas.length ? (
+        <div className="card"><UnavailableState title={`${name} publishes no figures for this location’s areas`} description={coverage.notes[0]} /></div>
+      ) : (
+        <>
+          <SourceAreas source={name} coverage={coverage} />
+          {children}
+        </>
+      )}
       {tables.length > 0 && <SourceTables name={name} rows={tables} />}
     </>
   );

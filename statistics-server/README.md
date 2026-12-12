@@ -12,6 +12,7 @@ Python 3.10 or later, standard library only.
 | [U.S. Census Bureau ACS](#us-census-bureau-acs) | Home values, rents, vacancy, household incomes, owner costs, ownership, housing stock, population: survey estimates with margins of error | U.S.: ZIP code areas, cities and towns, counties, metro areas, states, nation | Three 5-year periods: 2010–2014, 2015–2019, 2020–2024 | Once a year, in December | Only when a period is new or republished (checked daily); only those periods are downloaded |
 | [Zillow Research](#zillow-research) | Typical home value (an estimate), typical asking rent, home value forecast | U.S.: ZIP codes, cities, counties, metro areas, states, nation | Values since 2000, rents since 2015 | Monthly, around the 16th | Only when its files change (checked daily); then rebuilt in full |
 | [Redfin Data Center](#redfin-data-center) | Sale and asking prices, price per sq ft, days on market, sale-to-list ratio, homes sold, new listings, homes for sale, months of supply, price drops | U.S.: ZIP codes, cities, counties, metro areas, states, nation | Since 2012 | Monthly, in the second week | Same as Zillow |
+| [MKTIQ Research](#mktiq-research) | Residential property tax rates, each copied from the municipality's or province's own published rates (for the calculators panel) | Canada: 817 municipalities in 8 provinces and territories | The current tax year (2026; 2025–26 in Nova Scotia) | When MKTIQ updates its table, mostly once a year as municipalities set their rates | Only when its file changes (checked daily); then rebuilt in full |
 
 Not imported:
 - CREA's MLS® Home Price Index and the Teranet–National Bank index: their terms do not allow republishing.
@@ -32,10 +33,11 @@ statistics-server/
     acs/              importer.py   download, check, store and publish
     zillow/
     redfin/
+    mktiq/
   shared/           code used by several importers
     publishing.py     versioned publishing (files first, manifest last) and old-version clean-up
     usgeo.py          U.S. geography: state codes, Census reference files, county and city names
-    fetch.py          Zillow and Redfin downloads: change checks, retries, size checks
+    fetch.py          Zillow, Redfin and MKTIQ downloads: change checks, retries, size checks
     markets.py        Zillow and Redfin: staging, validation, publishing
   deploy/           GitHub Actions deployment: deploy.sh, state.sh (the Statistics Canada and ACS databases),
                     remote.py (runs on the server), verify.py, summary.py
@@ -52,6 +54,7 @@ From the repository root:
 python statistics-server/serve.py                    # http://127.0.0.1:8788 (also: npm run stats)
 python statistics-server/update.py --check           # which sources released new data (imports nothing)
 python statistics-server/update.py zillow redfin     # import Zillow and Redfin
+python statistics-server/update.py mktiq             # import MKTIQ's property tax rates
 python statistics-server/update.py statcan acs       # import Statistics Canada and the ACS (their databases must be in data/)
 python statistics-server/update.py redfin --force    # rebuild even if nothing changed
 ```
@@ -66,15 +69,15 @@ The extension uses the hosted server by default. To use a local one, set `VITE_S
 |---|---|
 | `STATISTICS_HOST`, `STATISTICS_PORT` | Bind address (default `127.0.0.1`) and port (default 8788) |
 | `STATISTICS_ALLOW_ORIGIN` | CORS origin (default `*`; the data is public) |
-| `STATCAN_PUBLIC_DIR`, `ACS_PUBLIC_DIR`, `ZILLOW_PUBLIC_DIR`, `REDFIN_PUBLIC_DIR` | Published files of each dataset (default `data/<dataset>/public`) |
+| `STATCAN_PUBLIC_DIR`, `ACS_PUBLIC_DIR`, `ZILLOW_PUBLIC_DIR`, `REDFIN_PUBLIC_DIR`, `MKTIQ_PUBLIC_DIR` | Published files of each dataset (default `data/<dataset>/public`) |
 | `STATISTICS_STATUS_FILE` | Import status served at `/status.json` (default `data/status.json`) |
 
 ## How every import works
 
-- **Only when the source releases.** `update.py --check` asks each source whether it released anything since the last import, without downloading data: Zillow and Redfin by their files' fingerprints (ETag, else date and size) against the live manifests; Statistics Canada by every table's release time (one request) and the ACS by the Census Bureau's catalogue dates, against the `releases` the last import recorded in `status.json`. The daily workflow imports only the sources it reports.
+- **Only when the source releases.** `update.py --check` asks each source whether it released anything since the last import, without downloading data: Zillow, Redfin and MKTIQ by their files' fingerprints (ETag, else date and size) against the live manifests; Statistics Canada by every table's release time (one request) and the ACS by the Census Bureau's catalogue dates, against the `releases` the last import recorded in `status.json`. The daily workflow imports only the sources it reports.
 - **Polite downloads.** One request at a time, with retries after timeouts, dropped connections and HTTP 429/5xx, and a size limit.
 - **Only published values.** Missing values stay `null` (with the agency's status where it has one), never 0. Nothing is converted, inflation-adjusted, seasonally adjusted or filled in.
-- **Versions.** An import writes a complete new version to `v/<version>/`, then replaces `manifest.json`. Clients read the manifest first, so they never see a half-written version. Old versions are kept for clients still reading them and for rollbacks: three for Statistics Canada, two for the others.
+- **Versions.** An import writes a complete new version to `v/<version>/`, then replaces `manifest.json`. Clients read the manifest first, so they never see a half-written version. Old versions are kept for clients still reading them and for rollbacks: three for Statistics Canada and MKTIQ, two for the others.
 - **No change, no new version.** Unchanged data writes nothing.
 - **Failures keep what is published.** A failed download, format change or validation leaves the live version as it was.
 - **Status.** `update.py` runs each dataset on its own (one failing does not stop the others) and writes `data/status.json`: per dataset the outcome, version, error, warnings, coverage, sizes, the releases a Statistics Canada or ACS database holds, and the last success. It is served at `/status.json`. A Statistics Canada or ACS run in which some tables fail still publishes the others, and the failed ones are retried on the next day.
@@ -126,7 +129,7 @@ python statistics-server/sources/statcan/importer.py lookup "N6A 1J3" --city Lon
 | Prices | B25077, B25076, B25078 | median, lower- and upper-quartile home value (owners' estimates) |
 | Rent | B25064, B25031, B25058, DP04 | median gross rent, by bedrooms; median contract rent; homeowner and rental vacancy rates |
 | Income | B19013, B25119 | median household income, by tenure |
-| Affordability | B25071, B25092, B25088, B25070 | rent and owner costs as a share of income; owner costs with and without a mortgage; renters by rent burden |
+| Affordability | B25071, B25092, B25088, B25070, B25103 | rent and owner costs as a share of income; owner costs with and without a mortgage; renters by rent burden; median real estate taxes paid, in total and with and without a mortgage (the U.S. property tax calculator divides it by B25077's median value) |
 | Ownership | B25003 | occupied homes by tenure |
 | Property | B25024, B25034, B25035, B25018 | homes by units in structure and year built; median year built; median rooms |
 | Population | B01003, B01002, B11001 | population, median age, households |
@@ -222,9 +225,38 @@ python statistics-server/sources/redfin/importer.py status
 python statistics-server/sources/redfin/importer.py lookup 78701 --city Austin --state TX
 ```
 
+## MKTIQ Research
+
+`sources/mktiq/` imports MKTIQ Research's table [Municipal property tax rates across Canada](https://mktiq.ca/research/property-tax-rates-by-municipality/) (one CSV file, about 220 KB). The extension's property tax calculator uses it for Canadian locations, and the Market tab lists the province's rates in an MKTIQ Research tab under Data by source. Each row is one municipality's residential rate for its tax year, as a percentage of assessed value and as tax per $100,000 of assessment, with the publisher and link it was copied from.
+
+| Province | Municipalities | Scope of the rate | Applied to |
+|---|---|---|---|
+| Ontario | 63 | Residential total (municipal, regional or county, education) | MPAC's assessed value, still based on January 1, 2016 values |
+| British Columbia | 161 | Residential total | BC Assessment's market value as of July 1 of the year before |
+| Alberta | 317 | Residential total | the assessed market value as of July 1 of the year before |
+| Quebec | 190 | General property tax only (water, sewer, waste and school tax billed separately) | the municipal assessment |
+| Nova Scotia | 49 | Residential total; area rates for special services are extra | the assessment |
+| New Brunswick | 35 | Local rate only, without the provincial levy | the assessment |
+| Newfoundland and Labrador, Northwest Territories | 1 each (St. John's, Yellowknife) | Residential total | the assessment |
+
+Manitoba, Saskatchewan, Prince Edward Island, Yukon and Nunavut have no rates in the table, so the calculator says so there.
+
+- **Check.** One HEAD request; the file's fingerprint (ETag, else date and size) is compared with the live manifest's. An unchanged file publishes nothing.
+- **Validation.** The columns must be exactly the expected ones, or the import stops; the `#` lines above them give the file's version, period, sources, licences and citation, which go into the manifest. Each row needs a known province, a readable tax year, a rate between 0.01% and 10%, and a rate that agrees with its tax per $100,000. Rejected rows are listed in the manifest; more than 2% rejected, a municipality listed twice in a province, fewer than 500 municipalities, under 80% of the previous release, or an older newest tax year stops the import.
+- **Only published values.** Rates are kept as published, never adjusted, averaged or filled in. A municipality the table does not list has no rate.
+- **Matching a location** happens in the app: the location's city, then its Statistics Canada census subdivision, by name within the province (ignoring case, accents and MKTIQ's qualifiers such as "(District)"). When several municipalities share the name, or none has it, the person chooses from the province's list.
+
+```powershell
+python statistics-server/sources/mktiq/importer.py update [--force] [--previous <manifest file or URL>] [--keep-work]
+python statistics-server/sources/mktiq/importer.py status
+python statistics-server/sources/mktiq/importer.py lookup ON London
+```
+
+**Licence and citation.** MKTIQ compiles the rates from public sources and lists each one's terms in the file header: the open government licences of British Columbia, Alberta and Nova Scotia; Creative Commons Attribution 4.0 for Québec's (Données Québec); New Brunswick's copyright notice; and, for municipalities that publish their own rate schedules, no open licence ("rate reproduced as a published fact with attribution"). The manifest keeps those licences, the source publications and MKTIQ's citation. The app shows MKTIQ's attribution, and each rate names and links its publisher. PropertyScout is a personal tool; check these terms again before any other use.
+
 ## HTTP interface
 
-This is the only contract between the server and the extension. The response types are in `src/domain/statistics/models.ts`, `src/domain/statcan/models.ts`, `src/domain/acs/models.ts` and `src/domain/markets/models.ts`. A change here means updating those types, the app's clients and their tests together, and keeping already-published versions readable.
+This is the only contract between the server and the extension. The response types are in `src/domain/statistics/models.ts`, `src/domain/statcan/models.ts`, `src/domain/acs/models.ts`, `src/domain/markets/models.ts` and `src/domain/mktiq/models.ts`. A change here means updating those types, the app's clients and their tests together, and keeping already-published versions readable.
 
 | Request | Response |
 |---|---|
@@ -237,6 +269,8 @@ This is the only contract between the server and the extension. The response typ
 | `GET /acs/v/<version>/places/<state FIPS>.json` | `[{id, name}]`: places in a state, for matching city names |
 | `GET /<zillow\|redfin>/v/<version>/zips/<first 3 digits>.json` | `{zip: [area ids]}` |
 | `GET /<zillow\|redfin>/v/<version>/cities/<state FIPS>.json` | `[{id, name, county?}]` |
+| `GET /mktiq/manifest.json` | version, source (file, version, update date, period, status), `licences`, `sources`, attribution, citation, `paths.rates`, `scopes` and `assessment` (what a rate covers, and what value it applies to by province code), coverage, validation |
+| `GET /mktiq/v/<version>/rates.json` | `{"provinces": {"<province code>": [{name, year, rate, per100k, scope, publisher, url}]}}`: each province's municipalities sorted by name; `rate` in percent of assessed value (2 decimals), `per100k` the tax per $100,000 as published |
 
 - **Series.** Statistics Canada points are `[date, value, status]`; ACS points add the margin of error. Zillow and Redfin series are compact: consecutive months from `start`, with `null` for months without a value.
 - **Caching.** `manifest.json` is sent with `Cache-Control: no-cache` and an ETag, so a revalidation is a 304. Files under `v/` are `immutable`.
@@ -294,15 +328,15 @@ For Statistics Canada and the ACS, `deploy/state.sh fetch` copies the database a
 
 Measured on the releases live on 7 December 2026:
 
-| | Statistics Canada | ACS | Zillow | Redfin |
-|---|---|---|---|---|
-| Daily check | one 5 MB table list | a few catalogue requests | HEAD requests | HEAD requests |
-| Download per import | only re-released tables | only new or republished periods | 249 MB | 5.7 GB |
-| Database | 228 MB (kept on the server) | 2.7 GB (kept on the server) | 480 MB (temporary) | over 3.1 GB (temporary) |
-| Published version | 88 MB, 13,826 files | 966 MB, 70,822 files | 117 MB, 58,141 files | 681 MB, 68,659 files |
-| Versions kept | 3 | 2 | 2 | 2 |
-| Values | | | 13.4 million | 105.7 million |
-| Full import | | | under 3 minutes | 23 minutes |
+| | Statistics Canada | ACS | Zillow | Redfin | MKTIQ |
+|---|---|---|---|---|---|
+| Daily check | one 5 MB table list | a few catalogue requests | HEAD requests | HEAD requests | one HEAD request |
+| Download per import | only re-released tables | only new or republished periods | 249 MB | 5.7 GB | 220 KB |
+| Database | 228 MB (kept on the server) | 2.7 GB (kept on the server) | 480 MB (temporary) | over 3.1 GB (temporary) | none |
+| Published version | 88 MB, 13,826 files | 966 MB, 70,822 files | 117 MB, 58,141 files | 681 MB, 68,659 files | 225 KB, 1 file |
+| Versions kept | 3 | 2 | 2 | 2 | 3 |
+| Values | | | 13.4 million | 105.7 million | 817 rates |
+| Full import | | | under 3 minutes | 23 minutes | seconds |
 
 Small files take more room on disk than their size: with 4 KB blocks, the kept versions take about 360 MB (Statistics Canada), 2.2 GB (ACS), 470 MB (Zillow) and 1.7 GB (Redfin). On the server, plan for about 5 GB of published files, plus the Statistics Canada and ACS databases: about 3 GB, and up to twice that with the previous copies `state.sh` keeps. An ACS import copies its database to the runner and back: up to 2.7 GB each way, compressed in transit, and only the changed parts on the way back. A Redfin import needs about 6 GB of free space on the machine running it.
 
@@ -317,7 +351,8 @@ The tests need no network. They use local sockets, temporary folders and excerpt
 
 ## Limitations
 
-- **Canada.** No source for Canadian sale prices or price indexes can be republished, so Canada keeps Statistics Canada and CMHC only.
+- **Canada.** No source for Canadian sale prices or price indexes can be republished, so Canada keeps Statistics Canada and CMHC (plus MKTIQ's tax rates).
+- **Property tax.** Canadian rates cover the municipalities in MKTIQ's table only, and some are partial (Quebec's general tax, New Brunswick's local rate). The U.S. figure is an area's median taxes paid divided by its median home value (ACS), not any home's rate.
 - **Metro areas** are each source's own, so Zillow and Redfin metro figures are not matched to each other.
 - **City matching.** Cities are matched by name within a state, and a ZIP code that crosses county lines belongs to one county.
 - **What the figures are.** Zillow's figures are model estimates and indexes. Redfin's are medians of the homes sold or listed in each period, so they move with the mix of homes. ACS figures are survey estimates. None is adjusted for inflation, and none values a particular home.

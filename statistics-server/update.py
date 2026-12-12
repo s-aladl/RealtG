@@ -7,14 +7,14 @@
     python statistics-server/update.py --check --previous-base https://…/statistics   # which sources released new data
 
 `--check` imports nothing. It asks each source whether it released new data since the last import:
-Zillow and Redfin by their files' fingerprints (HEAD requests) against the published manifests;
+Zillow, Redfin and MKTIQ by their files' fingerprints (HEAD requests) against the published manifests;
 Statistics Canada by every table's release time (one request) and the ACS by the Census Bureau's
 catalogue dates, against the releases the last import recorded in the status file (`releases`; without
 `--previous-base`, the local database's). It reports the datasets that changed (GitHub output `changed`):
 the daily workflow imports only those.
 
 Each dataset is imported on its own: a failure is recorded and the other datasets still publish, and a
-failed dataset keeps its previously published version. With `--previous-base`, the Zillow and Redfin
+failed dataset keeps its previously published version. With `--previous-base`, the Zillow, Redfin and MKTIQ
 imports compare the source files with the live server's manifests (so a stateless CI runner downloads
 nothing when nothing changed), and the status file carries over the live status's last successes.
 
@@ -96,12 +96,15 @@ def run(names, force=False, previous_base=None, data_dir: Path = DATA_DIR, statu
     for name in names:
         dataset = DATASETS[name]
         log(f'== {name}: {dataset.title}')
-        if dataset.kind == 'markets':
+        if dataset.kind in ('markets', 'table'):
             module = importlib.import_module(dataset.module)
             previous = f'{previous_base.rstrip("/")}/{name}/manifest.json' if previous_base else None
             try:
-                result = update_market(module.DATASET, module.parse_all, data_dir=data_dir / name, previous=previous, force=force,
-                                       reference_dir=data_dir / 'reference')
+                if dataset.kind == 'markets':
+                    result = update_market(module.DATASET, module.parse_all, data_dir=data_dir / name, previous=previous, force=force,
+                                           reference_dir=data_dir / 'reference')
+                else:
+                    result = module.update(data_dir=data_dir / name, previous=previous, force=force)
             except Exception as error:  # noqa: BLE001
                 result = {'dataset': name, 'checked': utc_now(), 'outcome': 'failed', 'error': f'{type(error).__name__}: {error}', 'warnings': []}
         else:
@@ -144,7 +147,10 @@ def check(names, force=False, previous_base=None, data_dir: Path = DATA_DIR, pre
         else:
             module = importlib.import_module(dataset.module)
             previous = f'{previous_base.rstrip("/")}/{name}/manifest.json' if previous_base else None
-            result = check_market(module.DATASET, data_dir=data_dir / name, previous=previous)
+            if dataset.kind == 'markets':
+                result = check_market(module.DATASET, data_dir=data_dir / name, previous=previous)
+            else:
+                result = module.check(data_dir=data_dir / name, previous=previous)
         results[name] = result
     return results
 

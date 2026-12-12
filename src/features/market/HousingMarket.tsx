@@ -1,43 +1,39 @@
 /**
  * Housing market figures for U.S. locations, from Zillow Research (estimated home values, asking rents,
- * forecasts) and the Redfin Data Center (sale prices, asking prices, market activity): the key figure
- * tiles, the comparison with the search's listings, and each source's tab (charts, every series, tables).
- * Each measure is labelled with its kind, so estimated values, sale prices, asking prices and rents are
- * never presented as one another. Calculated figures (appreciation, price to rent, yields, value to
- * income, listings vs benchmarks) use published values only, for the dates shown. Context about areas,
- * not a valuation of any property.
+ * forecasts) and the Redfin Data Center (sale prices, asking prices, market activity): figure tiles (for the
+ * overview and each source's tab), the comparison with the search's listings, and each source's tab
+ * (charts, every series, tables). Each tile names its source and each measure its kind, so estimated
+ * values, sale prices, asking prices and rents are never presented as one another. Calculated figures
+ * (appreciation, price to rent, yields, value to income, listings vs benchmarks) use published values
+ * only, for the dates shown. Context about areas, not a valuation of any property.
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { Section, Skeleton } from '@/components/States';
+import { Section } from '@/components/States';
 import { acsAreaIdFor, marketComparisonArea, marketLevelLabel } from '@/domain/markets/areas';
-import { ACTIVITY_HIGHLIGHTS, FORECAST_HORIZONS, KIND_LABELS, PRICE_HIGHLIGHTS, SOURCE_NAMES, type MarketHighlight } from '@/domain/markets/highlights';
+import { ACTIVITY_HIGHLIGHTS, FORECAST_HORIZONS, PRICE_HIGHLIGHTS, SOURCE_NAMES, type MarketHighlight } from '@/domain/markets/highlights';
 import { differenceFrom, newestObservedMonth, priceToRent, priceToRentSeries, summarizeListings, type PriceToRent } from '@/domain/markets/indicators';
 import type { MarketDatasetId, MarketManifest, MarketTable, MetricKind } from '@/domain/markets/models';
 import type { SearchRadius, SourceLocation } from '@/domain/models/geo';
 import { kindOf } from '@/domain/sources/listingKind';
 import { locationKeyFor } from '@/domain/sources/models';
 import type { CensusArea, StatSeries } from '@/domain/statistics/models';
-import { findSeries, highlightFor, latestPoint, newestSeries, observedPoints, pickHighlight, type HighlightValue, type ObservedPoint } from '@/domain/statistics/series';
+import { findSeries, highlightFor, latestPoint, newestSeries, observedPoints, pickHighlight, type HighlightValue } from '@/domain/statistics/series';
 import { useSourceFeed } from '@/hooks/useSources';
 import { formatDate, formatNumber, formatPercent } from '@/i18n/format';
 import { useAcsAreasById } from '@/services/statistics/acsQueries';
 import type { MarketData } from '@/services/statistics/marketQueries';
 import { AppreciationTable } from './Appreciation';
-import { LineChart, Sparkline } from './charts';
+import { LineChart } from './charts';
 import { formatAxisValue, formatChange, formatRefDate, formatStatValue, formatSurveyPeriod } from './format';
 import { SeriesExplorer } from './SeriesExplorer';
+import { SOURCE_LABELS } from './sourceNames';
 import { SourcePanel, type SourceTableRow } from './SourceTabs';
+import { FigureTile, KIND_COLORS, KindBadge, SourceName, TileGrid, TileSkeleton } from './Tiles';
 
 const COUNTRY = 'US';
 /** Area comparisons: the most local area, the state, the country (checked together for colour-blind separation). */
 const ROLE_COLORS: Record<'local' | 'state' | 'nation', string> = { local: 'var(--series-asking)', state: 'var(--series-sold)', nation: 'var(--series-third)' };
-const KIND_COLORS: Record<MetricKind, string> = {
-  estimated_value: 'var(--series-estimate)', sale_price: 'var(--series-sold)', asking_price: 'var(--series-asking)',
-  rent: 'var(--series-neutral)', forecast: 'var(--series-neutral)', activity: 'var(--series-neutral)',
-};
-
-export const AGENCY_NAMES: Record<MarketDatasetId, string> = { zillow: 'Zillow Research', redfin: 'Redfin Data Center' };
 
 export type DateOf = (series: StatSeries, date: string) => string;
 
@@ -49,51 +45,34 @@ export function marketDateOf(manifests: (MarketManifest | null)[]): DateOf {
 
 // ---------------------------------------------------------------- Tiles
 
-export function KindBadge({ kind }: { kind: MetricKind | 'calculated' }) {
-  const label = kind === 'calculated' ? 'Calculated' : KIND_LABELS[kind];
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-line px-1.5 py-px text-[10.5px] font-medium text-ink-2">
-      {kind !== 'calculated' && <span className="size-1.5 rounded-full" style={{ background: KIND_COLORS[kind] }} aria-hidden />}
-      {label}
-    </span>
-  );
+const MARKET_HIGHLIGHTS = [...PRICE_HIGHLIGHTS, ...ACTIVITY_HIGHLIGHTS];
+
+export function marketHighlight(id: string): MarketHighlight {
+  const highlight = MARKET_HIGHLIGHTS.find((h) => h.id === id);
+  if (!highlight) throw new Error(`Unknown market figure ${id}`);
+  return highlight;
 }
 
-function Tile({ label, kind, value, lines, points, footnote }: {
-  label: string; kind: MetricKind | 'calculated'; value: string | null; lines: ReactNode[]; points?: ObservedPoint[]; footnote: string;
-}) {
-  return (
-    <div className="card flex flex-col gap-1 p-4">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-[12px] text-ink-3">{label}</p>
-        {kind !== 'activity' && <KindBadge kind={kind} />}
-      </div>
-      <div className="flex items-end justify-between gap-3">
-        <p className={`tabular text-[19px] font-semibold tracking-tight ${value ? 'text-ink' : 'text-ink-3'}`}>{value ?? '—'}</p>
-        {points && points.length > 1 && <Sparkline points={points.slice(-60)} label={`${label} trend`} className="h-7 w-24" />}
-      </div>
-      {lines.map((line, i) => <p key={i} className="tabular text-[11.5px] text-ink-2">{line}</p>)}
-      <p className="mt-auto pt-1 text-[11px] text-ink-3">{footnote}</p>
-    </div>
-  );
-}
-
-function HighlightTile({ highlight, data, dateOf }: { highlight: MarketHighlight; data: MarketData; dateOf: DateOf }) {
-  if (data.status === 'pending') return <Skeleton className="h-28" />;
+/** One published Zillow or Redfin figure: the most local area's, compared with the state. */
+export function MarketTile({ highlight, data, dateOf }: { highlight: MarketHighlight; data: MarketData; dateOf: DateOf }) {
+  if (data.status === 'pending') return <TileSkeleton />;
+  const source = SOURCE_LABELS[highlight.dataset];
+  const badge = highlight.kind !== 'activity' ? <KindBadge kind={highlight.kind} /> : undefined;
   const { areas } = data;
   const value = pickHighlight(highlight, areas);
-  const source = SOURCE_NAMES[highlight.dataset];
   if (!value) {
-    return <Tile label={highlight.label} kind={highlight.kind} value={null} lines={[data.status === 'error' ? `${source}’s figures are unavailable (see above)` : 'Not published for this location’s areas']} footnote={`${highlight.note} · ${source}`} />;
+    return <FigureTile sources={[source]} label={highlight.label} badge={badge} value={null} footnote={highlight.note ?? ''}
+      lines={[data.status === 'error' ? `${source} could not be loaded (see its tab below)` : 'Not published for this location’s areas']} />;
   }
   const compare = highlight.count ? null : marketComparisonArea(value.area, areas);
   const context = compare ? highlightFor(highlight, compare) : null;
   const { latest, previous, series, area } = value;
   const change = previous ? formatChange(previous.value, latest.value, series.unit, COUNTRY) : null;
   return (
-    <Tile
+    <FigureTile
+      sources={[source]}
       label={highlight.label}
-      kind={highlight.kind}
+      badge={badge}
       value={formatStatValue(latest.value, series.unit, COUNTRY)}
       points={observedPoints(series)}
       lines={[
@@ -101,7 +80,7 @@ function HighlightTile({ highlight, data, dateOf }: { highlight: MarketHighlight
         ...(change && previous ? [`${change} vs ${dateOf(series, previous.date)}`] : []),
         ...(context ? [<span key="c" className="text-ink-3">{context.area.name}: {formatStatValue(context.latest.value, context.series.unit, COUNTRY)} ({dateOf(context.series, context.latest.date)})</span>] : []),
       ]}
-      footnote={`${highlight.note} · ${source}, table ${series.source}`}
+      footnote={`${highlight.note} · table ${series.source}`}
     />
   );
 }
@@ -117,41 +96,46 @@ function priceToRentOf(areas: CensusArea[]): { area: CensusArea; ratio: PriceToR
   return null;
 }
 
-/** Key figures: prices and rents (Zillow and Redfin), with the figures calculated from them. */
-export function MarketPrices({ zillow, redfin, dateOf }: { zillow: MarketData; redfin: MarketData; dateOf: DateOf }) {
-  const setOf = (dataset: MarketDatasetId) => (dataset === 'zillow' ? zillow : redfin);
-  const ptr = priceToRentOf(zillow.areas);
-  // Compared with the state, or the country when the state has no rents (Zillow publishes none for states).
-  const ptrContext = ptr && ptr.area.level !== 'nation'
-    ? priceToRentOf(zillow.areas.filter((a) => a !== ptr.area && (a.level === 'nation' || (a.level === 'state' && ptr.area.level !== 'state'))))
+/** The location's price to rent, and the state's (or the country's when the state has no rents: Zillow publishes none for states). */
+function priceToRentFigures(areas: CensusArea[]) {
+  const ptr = priceToRentOf(areas);
+  const context = ptr && ptr.area.level !== 'nation'
+    ? priceToRentOf(areas.filter((a) => a !== ptr.area && (a.level === 'nation' || (a.level === 'state' && ptr.area.level !== 'state'))))
     : null;
-  const where = (area: CensusArea) => `${area.name} (${marketLevelLabel(area.level)})`;
-  const zillowPending = zillow.status === 'pending';
+  return { ptr, context };
+}
+
+const where = (area: CensusArea) => `${area.name} (${marketLevelLabel(area.level)})`;
+
+export function PriceToRentTile({ zillow }: { zillow: MarketData }) {
+  if (zillow.status === 'pending') return <TileSkeleton />;
+  const { ptr, context } = priceToRentFigures(zillow.areas);
   return (
-    <Section id="market-prices" title="Home prices and rents"
-      subtitle="Zillow Research and Redfin Data Center, monthly. Each figure comes from the most local area that publishes it and is compared with the state. Estimated values, sale prices, asking prices and rents are different measures; the label on each tile says which.">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {PRICE_HIGHLIGHTS.map((h) => <HighlightTile key={h.id} highlight={h} data={setOf(h.dataset)} dateOf={dateOf} />)}
-        {zillowPending ? <Skeleton className="h-28" /> : (
-          <Tile label="Price to rent ratio" kind="calculated" value={ptr ? `${formatNumber(ptr.ratio.ratio, COUNTRY, 1)}×` : null}
-            lines={ptr ? [`${formatRefDate(ptr.ratio.date)} · ${where(ptr.area)}`, ...(ptrContext ? [<span key="c" className="text-ink-3">{ptrContext.area.name}: {formatNumber(ptrContext.ratio.ratio, COUNTRY, 1)}×</span>] : [])]
-              : ['Needs a home value and a rent for the same area and month']}
-            footnote="Typical home value ÷ 12 months of typical asking rent, same area and month · Zillow ZHVI and ZORI" />
-        )}
-        {zillowPending ? <Skeleton className="h-28" /> : (
-          <Tile label="Gross rental yield" kind="calculated" value={ptr ? formatPercent(ptr.ratio.grossYield, COUNTRY) : null}
-            lines={ptr ? [`${formatRefDate(ptr.ratio.date)} · ${where(ptr.area)}`, ...(ptrContext ? [<span key="c" className="text-ink-3">{ptrContext.area.name}: {formatPercent(ptrContext.ratio.grossYield, COUNTRY)}</span>] : [])]
-              : ['Needs a home value and a rent for the same area and month']}
-            footnote="12 months of typical asking rent ÷ typical home value, before taxes, insurance, upkeep and vacancy. An area estimate, not the yield of any property · Zillow" />
-        )}
-        {zillowPending ? <Skeleton className="h-28" /> : <ValueToIncomeTile areas={zillow.areas} />}
-      </div>
-    </Section>
+    <FigureTile sources={[SOURCE_LABELS.zillow]} label="Price to rent ratio" badge={<KindBadge kind="calculated" />} value={ptr ? `${formatNumber(ptr.ratio.ratio, COUNTRY, 1)}×` : null}
+      lines={ptr ? [`${formatRefDate(ptr.ratio.date)} · ${where(ptr.area)}`, ...(context ? [<span key="c" className="text-ink-3">{context.area.name}: {formatNumber(context.ratio.ratio, COUNTRY, 1)}×</span>] : [])]
+        : ['Needs a home value and a rent for the same area and month']}
+      footnote="Typical home value ÷ 12 months of typical asking rent, same area and month (ZHVI and ZORI)" />
+  );
+}
+
+export function GrossYieldTile({ zillow }: { zillow: MarketData }) {
+  if (zillow.status === 'pending') return <TileSkeleton />;
+  const { ptr, context } = priceToRentFigures(zillow.areas);
+  return (
+    <FigureTile sources={[SOURCE_LABELS.zillow]} label="Gross rental yield" badge={<KindBadge kind="calculated" />} value={ptr ? formatPercent(ptr.ratio.grossYield, COUNTRY) : null}
+      lines={ptr ? [`${formatRefDate(ptr.ratio.date)} · ${where(ptr.area)}`, ...(context ? [<span key="c" className="text-ink-3">{context.area.name}: {formatPercent(context.ratio.grossYield, COUNTRY)}</span>] : [])]
+        : ['Needs a home value and a rent for the same area and month']}
+      footnote="12 months of typical asking rent ÷ typical home value, before taxes, insurance, upkeep and vacancy. An area estimate, not the yield of any property" />
   );
 }
 
 /** Zillow's typical home value ÷ the ACS median household income of the same area. */
-function ValueToIncomeTile({ areas }: { areas: CensusArea[] }) {
+export function ValueToIncomeTile({ zillow }: { zillow: MarketData }) {
+  if (zillow.status === 'pending') return <TileSkeleton />;
+  return <ValueToIncome areas={zillow.areas} />;
+}
+
+function ValueToIncome({ areas }: { areas: CensusArea[] }) {
   const pairs = areas.map((area) => ({ area, acsId: acsAreaIdFor(area, 'zillow') })).filter((p): p is { area: CensusArea; acsId: string } => !!p.acsId);
   const acs = useAcsAreasById(pairs.map((p) => p.acsId));
   const values = pairs.flatMap(({ area, acsId }) => {
@@ -165,25 +149,48 @@ function ValueToIncomeTile({ areas }: { areas: CensusArea[] }) {
   const best = values[0];
   const state = best && values.find((v) => v.area.level === (best.area.level === 'state' ? 'nation' : 'state'));
   return (
-    <Tile label="Home value to household income" kind="calculated" value={best ? `${formatNumber(best.ratio, COUNTRY, 1)}×` : null}
+    <FigureTile sources={[SOURCE_LABELS.zillow, SOURCE_LABELS.acs]} label="Home value to household income" badge={<KindBadge kind="calculated" />}
+      value={best ? `${formatNumber(best.ratio, COUNTRY, 1)}×` : null}
       lines={best ? [
-        `${formatRefDate(best.value.date)} value ÷ ${formatSurveyPeriod(best.income.date)} income · ${best.area.name} (${marketLevelLabel(best.area.level)})`,
+        `${formatRefDate(best.value.date)} value ÷ ${formatSurveyPeriod(best.income.date)} income · ${where(best.area)}`,
         ...(state ? [<span key="c" className="text-ink-3">{state.area.name}: {formatNumber(state.ratio, COUNTRY, 1)}×</span>] : []),
       ] : ['Needs a home value and an ACS household income for the same area']}
-      footnote={`Typical home value (Zillow) ÷ median household income (ACS 5-year estimate${best ? `, table ${best.incomeSource}` : ''}, in that period’s dollars)`} />
+      footnote={`Typical home value (ZHVI) ÷ median household income (ACS 5-year estimate${best ? `, table ${best.incomeSource}` : ''}, in that period’s dollars)`} />
   );
 }
 
-/** Key figures: Redfin's market activity and competition. */
-export function MarketActivity({ redfin, dateOf }: { redfin: MarketData; dateOf: DateOf }) {
-  if (redfin.status !== 'pending' && !redfin.areas.length) return null;
+/** The Zillow tab's figures: typical value and rent, and the figures calculated from them. */
+export function ZillowFigures({ zillow, dateOf }: { zillow: MarketData; dateOf: DateOf }) {
   return (
-    <Section id="market-activity" title="Market activity and competition"
-      subtitle="Redfin Data Center, from MLS records, not seasonally adjusted: compare a month with the same month a year earlier. ZIP code and city figures cover rolling three-month periods.">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {ACTIVITY_HIGHLIGHTS.map((h) => <HighlightTile key={h.id} highlight={h} data={redfin} dateOf={dateOf} />)}
-      </div>
+    <Section id="zillow-figures" title="Key figures"
+      subtitle="Each figure comes from the most local area Zillow publishes it for, compared with the state. Estimated values and asking rents are different measures; the label on each tile says which.">
+      <TileGrid>
+        {PRICE_HIGHLIGHTS.filter((h) => h.dataset === 'zillow').map((h) => <MarketTile key={h.id} highlight={h} data={zillow} dateOf={dateOf} />)}
+        <PriceToRentTile zillow={zillow} />
+        <GrossYieldTile zillow={zillow} />
+        <ValueToIncomeTile zillow={zillow} />
+      </TileGrid>
     </Section>
+  );
+}
+
+/** The Redfin tab's figures: prices of homes sold and listed, then market activity and competition. */
+export function RedfinFigures({ redfin, dateOf }: { redfin: MarketData; dateOf: DateOf }) {
+  return (
+    <>
+      <Section id="redfin-prices" title="Sale and asking prices"
+        subtitle="Medians of the homes sold, or newly listed, in the period (all residential types, from MLS records), compared with the state. ZIP code and city figures cover rolling three-month periods.">
+        <TileGrid columns={3}>
+          {PRICE_HIGHLIGHTS.filter((h) => h.dataset === 'redfin').map((h) => <MarketTile key={h.id} highlight={h} data={redfin} dateOf={dateOf} />)}
+        </TileGrid>
+      </Section>
+      <Section id="redfin-activity" title="Market activity and competition"
+        subtitle="Not seasonally adjusted: compare a month with the same month a year earlier.">
+        <TileGrid columns={3}>
+          {ACTIVITY_HIGHLIGHTS.map((h) => <MarketTile key={h.id} highlight={h} data={redfin} dateOf={dateOf} />)}
+        </TileGrid>
+      </Section>
+    </>
   );
 }
 
@@ -194,38 +201,39 @@ export function ListingsVsBenchmarks({ location, radius, zillow, redfin, dateOf 
 }) {
   const feed = useSourceFeed(locationKeyFor(location.id, radius));
   const summary = useMemo(() => summarizeListings(feed.properties.filter((p) => kindOf(p.listing) === 'home').map((p) => p.listing)), [feed.properties]);
-  const benchmarks: { label: string; kind: MetricKind; value: HighlightValue | null; mine: number | null; per?: boolean }[] = [
-    { label: 'Median asking price of new listings', kind: 'asking_price', value: pickHighlight(PRICE_HIGHLIGHTS.find((h) => h.id === 'asking-price')!, redfin), mine: summary.medianPrice },
-    { label: 'Median sale price', kind: 'sale_price', value: pickHighlight(PRICE_HIGHLIGHTS.find((h) => h.id === 'sale-price')!, redfin), mine: summary.medianPrice },
-    { label: 'Typical home value (estimate)', kind: 'estimated_value', value: pickHighlight(PRICE_HIGHLIGHTS.find((h) => h.id === 'zhvi')!, zillow), mine: summary.medianPrice },
-    { label: 'Median sale price per sq ft', kind: 'sale_price', value: pickHighlight(PRICE_HIGHLIGHTS.find((h) => h.id === 'sale-ppsf')!, redfin), mine: summary.medianPricePerSqft, per: true },
+  const benchmarks: { label: string; kind: MetricKind; source: MarketDatasetId; value: HighlightValue | null; mine: number | null; per?: boolean }[] = [
+    { label: 'Median asking price of new listings', kind: 'asking_price', source: 'redfin', value: pickHighlight(marketHighlight('asking-price'), redfin), mine: summary.medianPrice },
+    { label: 'Median sale price', kind: 'sale_price', source: 'redfin', value: pickHighlight(marketHighlight('sale-price'), redfin), mine: summary.medianPrice },
+    { label: 'Typical home value (estimate)', kind: 'estimated_value', source: 'zillow', value: pickHighlight(marketHighlight('zhvi'), zillow), mine: summary.medianPrice },
+    { label: 'Median sale price per sq ft', kind: 'sale_price', source: 'redfin', value: pickHighlight(marketHighlight('sale-ppsf'), redfin), mine: summary.medianPricePerSqft, per: true },
   ];
   const searched = feed.location?.lastSearchedAt;
   return (
     <Section id="market-listings" title="Your listings and area benchmarks"
-      subtitle={`Median canonical asking price of the homes found by this location’s last search (each property once; lots and land left out), next to the area figures. Your search covers ${radius ? `a ${radius.value} ${radius.unit} square` : 'the ZIP code area'}; each benchmark covers the area named. Context only, not a valuation.`}>
+      subtitle={`Median canonical asking price of the homes found by this location’s last search (each property once; lots and land left out), next to area figures from the source named on each row. Your search covers ${radius ? `a ${radius.value} ${radius.unit} square` : 'the ZIP code area'}; each benchmark covers the area named. Context only, not a valuation.`}>
       <div className="card overflow-x-auto">
         {summary.count === 0 ? (
           <p className="p-4 text-[12.5px] text-ink-3">
             {feed.hasSuccessfulSearch ? 'The last search found no homes with an asking price.' : 'Search this location (sidebar Search button) to compare its listings with these benchmarks.'}
           </p>
         ) : (
-          <table className="w-full min-w-[620px] text-[12.5px]">
+          <table className="w-full min-w-[720px] text-[12.5px]">
             <caption className="px-4 pt-3 text-left text-[12px] text-ink-2">
               {summary.count} homes with an asking price{summary.sizedCount !== summary.count ? ` (${summary.sizedCount} with a living area)` : ''}
               {searched ? `, searched ${formatDate(searched, COUNTRY, 'dateTime')}` : ''}: median {summary.medianPrice != null ? formatStatValue(summary.medianPrice, 'Dollars', COUNTRY) : '—'}
               {summary.medianPricePerSqft != null ? `, ${formatStatValue(summary.medianPricePerSqft, 'Dollars', COUNTRY)} per sq ft` : ''}
             </caption>
             <thead className="border-b border-line text-left text-[11.5px] text-ink-3">
-              <tr><th className="px-4 py-2 font-medium">Benchmark</th><th className="px-2 py-2 font-medium">Area and period</th><th className="px-2 py-2 text-right font-medium">Benchmark</th><th className="px-4 py-2 text-right font-medium">Your listings’ median</th></tr>
+              <tr><th className="px-4 py-2 font-medium">Benchmark</th><th className="px-2 py-2 font-medium">Source</th><th className="px-2 py-2 font-medium">Area and period</th><th className="px-2 py-2 text-right font-medium">Benchmark</th><th className="px-4 py-2 text-right font-medium">Your listings’ median</th></tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {benchmarks.map(({ label, kind, value, mine, per }) => {
+              {benchmarks.map(({ label, kind, source, value, mine, per }) => {
                 const difference = value && mine != null ? differenceFrom(mine, value.latest.value) : null;
                 return (
                   <tr key={label}>
                     <td className="px-4 py-2"><span className="text-ink">{label}</span> <KindBadge kind={kind} /></td>
-                    <td className="px-2 py-2 text-ink-2">{value ? `${value.area.name} (${marketLevelLabel(value.area.level)}), ${dateOf(value.series, value.latest.date)}` : 'Not published'}</td>
+                    <td className="px-2 py-2 whitespace-nowrap"><SourceName sources={[SOURCE_LABELS[source]]} /></td>
+                    <td className="px-2 py-2 text-ink-2">{value ? `${where(value.area)}, ${dateOf(value.series, value.latest.date)}` : 'Not published'}</td>
                     <td className="tabular px-2 py-2 text-right whitespace-nowrap text-ink">{value ? formatStatValue(value.latest.value, 'Dollars', COUNTRY) : '—'}</td>
                     <td className="tabular px-4 py-2 text-right whitespace-nowrap">
                       {mine != null ? <span className="text-ink">{formatStatValue(mine, 'Dollars', COUNTRY)}{per ? ' /sq ft' : ''}</span> : <span className="text-ink-3">—</span>}
@@ -244,14 +252,14 @@ export function ListingsVsBenchmarks({ location, radius, zillow, redfin, dateOf 
 
 // ---------------------------------------------------------------- Source tabs
 
-/** One source's tab: what it publishes and how current it is, its charts, every series of the matched areas, its files. */
+/** One source's tab: what it publishes and how current it is, its areas, figures and charts, every series of the matched areas, its files. */
 export function MarketSourcePanel({ data, dateOf, children }: { data: MarketData; dateOf: DateOf; children?: ReactNode }) {
   const { manifest } = data;
-  const name = AGENCY_NAMES[data.dataset];
+  const name = SOURCE_LABELS[data.dataset];
   return (
-    <SourcePanel name={name} status={data.status} error={data.error} onRetry={data.refetch} hasAreas={data.areas.length > 0}
-      emptyDescription={data.notes[0]} about={manifest ? <MarketAbout manifest={manifest} /> : <p>{name}</p>}
-      tables={manifest?.datasets.map(tableRow) ?? []}>
+    <SourcePanel name={name} status={data.status} error={data.error} onRetry={data.refetch}
+      coverage={{ areas: data.areas, loadingAreas: data.loadingAreas, levelLabel: marketLevelLabel, notes: data.notes }}
+      about={manifest ? <MarketAbout manifest={manifest} /> : <p>{name}</p>} tables={manifest?.datasets.map(tableRow) ?? []}>
       {children}
       {manifest && (
         <SeriesExplorer id={`${data.dataset}-all`} title="All series by area" areas={data.areas} published={manifest}
@@ -339,7 +347,7 @@ export function PriceHistory({ id, title, views, zillow = NO_AREAS, redfin = NO_
       const asking = newestSeries(findSeries(area, 'median_new_listing_price'))!;
       return {
         unit: 'Dollars',
-        subtitle: `${area.name} (${marketLevelLabel(area.level)}): median price of homes sold, and median asking price of homes newly listed, in the same period${area.level === 'zip_code' || area.level === 'city' ? ' (each point covers the three months to that month)' : ''}. Redfin; not seasonally adjusted.`,
+        subtitle: `${where(area)}: median price of homes sold, and median asking price of homes newly listed, in the same period${area.level === 'zip_code' || area.level === 'city' ? ' (each point covers the three months to that month)' : ''}. Redfin; not seasonally adjusted.`,
         lines: [
           { label: 'Median sale price', color: KIND_COLORS.sale_price, points: observedPoints(sale), series: sale },
           { label: 'Median asking price (new listings)', color: KIND_COLORS.asking_price, points: observedPoints(asking), series: asking },
@@ -350,7 +358,7 @@ export function PriceHistory({ id, title, views, zillow = NO_AREAS, redfin = NO_
       const picks = areaLines(zillow, 'home_value_index').flatMap((pick) => {
         const rent = newestSeries(findSeries(pick.area, 'rent_index'));
         const points = rent ? priceToRentSeries(pick.series, rent) : [];
-        return points.length ? [{ label: `${pick.area.name} (${marketLevelLabel(pick.area.level)})`, color: pick.color, points, series: pick.series }] : [];
+        return points.length ? [{ label: where(pick.area), color: pick.color, points, series: pick.series }] : [];
       });
       return { lines: picks, unit: 'Number', subtitle: 'Typical home value ÷ 12 months of typical asking rent, for months with both (Zillow ZHVI and ZORI). Higher means homes cost more relative to rents.' };
     }
@@ -360,7 +368,7 @@ export function PriceHistory({ id, title, views, zillow = NO_AREAS, redfin = NO_
       subtitle: view === 'values'
         ? 'Zillow Home Value Index: estimated typical value of homes in the middle third of values, seasonally adjusted.'
         : 'Zillow Observed Rent Index: typical asking rent of listed rentals, all homes and apartments (from 2015).',
-      lines: areaLines(zillow, metric).map(({ area, color, series }) => ({ label: `${area.name} (${marketLevelLabel(area.level)})`, color, points: observedPoints(series), series })),
+      lines: areaLines(zillow, metric).map(({ area, color, series }) => ({ label: where(area), color, points: observedPoints(series), series })),
     };
   }, [view, zillow, redfin]);
 
@@ -430,7 +438,7 @@ export function Forecast({ areas }: { areas: CensusArea[] }) {
           <thead className="border-b border-line bg-surface-2 text-left text-[11.5px] text-ink-3">
             <tr>
               <th className="px-4 py-2 font-medium">Horizon</th>
-              {columns.map(({ area }) => <th key={area.id} className="w-44 px-4 py-2 text-right font-medium">{area.name} ({marketLevelLabel(area.level)})</th>)}
+              {columns.map(({ area }) => <th key={area.id} className="w-44 px-4 py-2 text-right font-medium">{where(area)}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-line">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { matchCensusAreas } from './areas';
-import { STATCAN_HIGHLIGHTS, STATCAN_TOPIC_ORDER } from './highlights';
+import { matchCensusAreas, provinceCodeOf } from './areas';
+import { STATCAN_HIGHLIGHTS, STATCAN_OVERVIEW, STATCAN_TOPIC_ORDER } from './highlights';
 import type { CensusArea, CensusGeography, StatSeries } from '@/domain/statistics/models';
 import type { StatcanManifest } from './models';
 import { comparisonPoint, findSeries, groupAreaSeries, latestPoint, nameKey, newestSeries, pickHighlight, publishedEntries, seriesFromTables, shareSeries } from '@/domain/statistics/series';
@@ -81,6 +81,13 @@ describe('census areas for a location', () => {
     expect(match.otherSubdivisions).toHaveLength(1);
     expect(match.notes.join(' ')).toMatch(/names 2 census subdivisions/);
   });
+
+  it('gives the province code from the province, else the postal code', () => {
+    expect(provinceCodeOf({ admin1Code: 'bc', postalCode: 'N6A 1J3' })).toBe('59');
+    expect(provinceCodeOf({ postalCode: 'h2x1y4' })).toBe('24');
+    expect(provinceCodeOf({ postalCode: 'X1A 2P7' })).toBeNull(); // X is both Nunavut and the Northwest Territories
+    expect(provinceCodeOf({})).toBeNull();
+  });
 });
 
 describe('series', () => {
@@ -139,6 +146,18 @@ describe('figures by source', () => {
   it('shows CMHC’s tables (republished by Statistics Canada) under CMHC and every other table under Statistics Canada', () => {
     expect(DATASETS.map(publisherOf)).toEqual(['statcan', 'cmhc', 'cmhc', 'statcan', 'statcan']);
     expect([...publisherTables(DATASETS, 'cmhc')]).toEqual(['34-10-0130-01', '34-10-0154-01']);
+  });
+
+  it('names each key figure by the publisher of the tables it uses, and the overview by existing figures', () => {
+    const publishers = new Map(DATASETS.map((dataset) => [dataset.table, publisherOf(dataset)]));
+    const checked = STATCAN_HIGHLIGHTS.flatMap((h) => {
+      const value = pickHighlight(h, [LONDON_CMA]);
+      return value ? value.sources.map((table) => [h.id, publishers.get(table), h.publisher]) : [];
+    });
+    expect(checked.map(([id]) => id)).toEqual(['nhpi', 'vacancy', 'owners', 'shelter-cost']);
+    for (const [, used, declared] of checked) expect(used).toBe(declared);
+    expect(STATCAN_HIGHLIGHTS.filter((h) => h.publisher === 'cmhc').map((h) => h.id)).toEqual(['rent', 'vacancy', 'starts']);
+    expect(STATCAN_OVERVIEW.map((id) => STATCAN_HIGHLIGHTS.find((h) => h.id === id)?.id)).toEqual(STATCAN_OVERVIEW);
   });
 
   it('splits an area’s series by table and leaves out areas without any', () => {

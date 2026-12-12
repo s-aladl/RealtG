@@ -1,5 +1,6 @@
-/** One open location: its header, the Listings / Market analytics tabs, and the selected view. */
-import { Database, Menu } from 'lucide-react';
+/** One open location: its header, the Listings / Market analytics tabs, and the selected view with its side panel. */
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { Menu } from 'lucide-react';
 import { LocationTypeIcon } from '@/components/LocationTypeIcon';
 import { ErrorState, Skeleton, UnavailableState } from '@/components/States';
 import { COUNTRIES, locationTypeLabel } from '@/config/countries';
@@ -7,8 +8,8 @@ import { effectiveSearchSize } from '@/domain/geo/geometry';
 import { DataProviderError } from '@/domain/models/api';
 import type { LocationId, SearchRadius, SourceLocation } from '@/domain/models/geo';
 import { ListingsView, type SearchRequest } from '@/features/listings/ListingsView';
-import { CanadaStatistics } from '@/features/market/CanadaStatistics';
-import { UnitedStatesStatistics } from '@/features/market/UnitedStatesStatistics';
+import { MarketView } from '@/features/market/MarketView';
+import { PANELS } from './panels';
 import type { DashboardView } from '@/hooks/useDashboardState';
 import { useLocation } from '@/services/geography/queries';
 
@@ -22,9 +23,9 @@ interface Props {
   /** A pending Search-button search, if any. */
   searchRequest: SearchRequest | null;
   onSearchHandled: (token: number) => void;
-  /** The sources drawer, on screens narrower than the three-panel layout. */
-  sourcesOpen: boolean;
-  onSourcesOpenChange: (open: boolean) => void;
+  /** The view's side panel as a drawer (sources or calculators), on screens narrower than the three-panel layout. */
+  panelOpen: boolean;
+  onPanelOpenChange: (open: boolean) => void;
   onOpenNavigation: () => void;
 }
 
@@ -72,9 +73,23 @@ export function LocationView(props: Props) {
 
 function LoadedLocation({ location, view, ...props }: Props & { location: SourceLocation }) {
   const radius = effectiveSearchSize(location, props.radius);
+  const panel = PANELS[view];
+  // The side panels stay in view below the sticky header (`.side-panel` reads its height).
+  const headerRef = useRef<HTMLElement>(null);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    setHeaderHeight(header.offsetHeight);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setHeaderHeight(header.offsetHeight));
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <>
-      <LocationHeader location={location} radius={radius} onOpenNavigation={props.onOpenNavigation} />
+    <div style={{ '--location-header-height': `${headerHeight}px` } as CSSProperties}>
+      <LocationHeader headerRef={headerRef} location={location} radius={radius} onOpenNavigation={props.onOpenNavigation} />
 
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 sm:px-6">
         <div role="tablist" aria-label="Dashboard view" className="flex gap-1">
@@ -91,33 +106,32 @@ function LoadedLocation({ location, view, ...props }: Props & { location: Source
             </button>
           ))}
         </div>
-        {view === 'listings' && (
-          <button type="button" className="btn max-lg:hidden xl:hidden" aria-expanded={props.sourcesOpen} onClick={() => props.onSourcesOpenChange(!props.sourcesOpen)}>
-            <Database className="size-3.5" aria-hidden /> Sources
-          </button>
-        )}
+        {/* The panel is a drawer between lg and xl; below lg the bottom navigation opens it. */}
+        <button type="button" className="btn max-lg:hidden xl:hidden" aria-expanded={props.panelOpen} onClick={() => props.onPanelOpenChange(!props.panelOpen)}>
+          <panel.icon className="size-3.5" aria-hidden /> {panel.label}
+        </button>
       </div>
 
       {view === 'listings' ? (
         <ListingsView location={location} radius={radius} searchRequest={props.searchRequest} onSearchHandled={props.onSearchHandled}
-          openPropertyId={props.propertyId} onOpenProperty={props.onOpenProperty} sourcesOpen={props.sourcesOpen} onSourcesOpenChange={props.onSourcesOpenChange} />
-      ) : location.countryCode === 'CA' ? (
-        <CanadaStatistics location={location} />
+          openPropertyId={props.propertyId} onOpenProperty={props.onOpenProperty} panelOpen={props.panelOpen} onPanelOpenChange={props.onPanelOpenChange} />
       ) : (
-        <UnitedStatesStatistics location={location} radius={radius} />
+        <MarketView location={location} radius={radius} panelOpen={props.panelOpen} onPanelOpenChange={props.onPanelOpenChange} />
       )}
-    </>
+    </div>
   );
 }
 
 /** Name, type, currency and place, plus the area being searched. */
-function LocationHeader({ location, radius, onOpenNavigation }: { location: SourceLocation; radius: SearchRadius | null; onOpenNavigation: () => void }) {
+function LocationHeader({ headerRef, location, radius, onOpenNavigation }: {
+  headerRef: RefObject<HTMLElement | null>; location: SourceLocation; radius: SearchRadius | null; onOpenNavigation: () => void;
+}) {
   const country = COUNTRIES[location.countryCode];
   const region = [location.admin1?.name, country.name].filter((part) => part && part !== location.name).join(', ');
   const city = location.hierarchy.find((h) => h.type === 'city');
 
   return (
-    <header className="top-0 z-20 border-b border-line bg-bg/90 backdrop-blur lg:sticky">
+    <header ref={headerRef} className="top-0 z-20 border-b border-line bg-bg/90 backdrop-blur lg:sticky">
       <div className="flex items-center gap-4 px-4 py-3 sm:px-6">
         <button type="button" className="icon-btn lg:hidden" aria-label="Open navigation" onClick={onOpenNavigation}>
           <Menu className="size-5" aria-hidden />

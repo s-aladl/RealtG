@@ -82,6 +82,11 @@ TABLES: tuple[Table, ...] = (
     Table('B25088', 'affordability', by('Mortgage status', [('housing units with a mortgage (dollars)', 'With a mortgage'),
                                                             ('housing units without a mortgage (dollars)', 'Without a mortgage')], 'median_owner_costs', median=True)),
     Table('B25070', 'affordability', breakdown='Gross rent as a percentage of household income', metric='renter_households'),
+    # Real estate taxes paid by owners (yearly), for the property tax calculator's ratio to B25077's median value
+    Table('B25103', 'affordability', (
+        Variable(('median real estate taxes paid', 'total'), 'median_real_estate_taxes', (('Mortgage status', 'Total'),), median=True),
+        *by('Mortgage status', [('median real estate taxes paid for units with a mortgage', 'With a mortgage'),
+                                ('median real estate taxes paid for units without a mortgage', 'Without a mortgage')], 'median_real_estate_taxes', median=True))),
     # Homeownership
     Table('B25003', 'ownership', (Variable(('total',), 'occupied_housing_units', (('Tenure', 'Total'),)),
                                   *by('Tenure', [('owner occupied', 'Owner occupied'), ('renter occupied', 'Renter occupied')], 'occupied_housing_units', prefix=('total',)))),
@@ -112,6 +117,7 @@ METRICS: dict[str, tuple[str, str]] = {
     'median_owner_costs_to_income': ('Median owner costs as a percentage of household income', 'Percent'),
     'median_owner_costs': ('Median monthly owner costs', 'Dollars'),
     'renter_households': ('Renter households by gross rent as a percentage of income', 'Households'),
+    'median_real_estate_taxes': ('Median real estate taxes paid (yearly, owner-occupied homes)', 'Dollars'),
     'occupied_housing_units': ('Occupied homes by tenure', 'Homes'),
     'housing_units_by_structure': ('Homes by units in structure', 'Homes'),
     'housing_units_by_year_built': ('Homes by year built', 'Homes'),

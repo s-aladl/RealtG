@@ -1,5 +1,6 @@
 """Checks a deployed version through the public URL: the manifest names it, and one area file of it
-answers with series. Exit status 0 when it does (used by deploy.sh, which rolls back otherwise).
+answers with series (for MKTIQ: its rate table answers with municipalities). Exit status 0 when it does
+(used by deploy.sh, which rolls back otherwise).
 
     python3 statistics-server/deploy/verify.py https://…/statistics zillow 20261207T220344Z
 """
@@ -33,6 +34,17 @@ def main(argv):
     if not manifest or manifest.get('version') != version:
         print(f'{dataset}: the live manifest names {manifest and manifest.get("version")!r}, not {version!r}', file=sys.stderr)
         return 1
+    if 'rates' in manifest.get('paths', {}):
+        try:
+            rates = get(f'{base}/{dataset}/{manifest["paths"]["rates"]}')
+        except (URLError, OSError, ValueError) as error:
+            print(f'{dataset}: the rate table did not answer ({error})', file=sys.stderr)
+            return 1
+        if not isinstance(rates, dict) or not any((rates.get('provinces') or {}).values()):
+            print(f'{dataset}: the rate table lists no municipalities', file=sys.stderr)
+            return 1
+        print(f'{dataset}: version {version} answers at {base}/{dataset}/')
+        return 0
     area = SAMPLE_AREA.get(dataset, 'us-nation')
     try:
         data = get(f'{base}/{dataset}/{manifest["paths"]["geography"].replace("{id}", area)}')
